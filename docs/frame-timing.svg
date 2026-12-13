@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 248" width="960" height="248" role="img" aria-labelledby="title desc">
+  <title id="title">为什么超过 45 FPS 后插帧还开着？</title>
+  <desc id="desc">示意图。插帧已开启，关闭条件是游戏连续 10 秒高于 45 FPS。第一次只持续了 3 秒，回到 45 FPS 后计时清零。第二次连续 10 秒满足条件，程序请求关闭插帧。</desc>
+  <rect x="1" y="1" width="958" height="246" rx="24" fill="#f5f8f3" stroke="#c9d9cf" stroke-width="2"/>
+  <g font-family="Segoe UI,Microsoft YaHei UI,PingFang SC,Noto Sans CJK SC,sans-serif">
+    <g font-size="20" font-weight="600" fill="#133e38">
+      <text x="28" y="39">游戏帧率</text>
+      <text x="927" y="39" text-anchor="end" font-size="18" font-weight="400" fill="#41645b">示例 · 插帧已开启 · 45 FPS 档 · 持续时间 10 秒</text>
+    </g>
+    <path d="M120 122H925" stroke="#90a89f" stroke-dasharray="7 6" stroke-width="2"/>
+    <path d="M120 75H925M120 169H925" stroke="#d7e4dc"/>
+    <path d="M210 122V75H345V122Z" fill="#ffebc2"/>
+    <path d="M390 122V75H840V122Z" fill="#c6ecdb"/>
+    <g text-anchor="end" font-size="18" fill="#44665f">
+      <text x="98" y="81">48 FPS</text><text x="98" y="128" font-weight="700">45 FPS</text><text x="98" y="175">40 FPS</text>
+    </g>
+    <path d="M120 169H210V75H345V122H390V75H840" stroke="#0c7057" stroke-width="4.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M345 122V190M840 75V190" stroke="#78968b" stroke-width="2" stroke-dasharray="5 4"/>
+    <g text-anchor="middle" font-size="19" font-weight="600">
+      <text x="277" y="107" fill="#795118">只过了 3 秒</text>
+      <text x="615" y="107" fill="#075741">连续 10 秒高于 45 FPS</text>
+      <text x="345" y="220" fill="#80500a">回到 45，计时清零</text>
+      <text x="840" y="220" fill="#075741">请求关闭插帧</text>
+    </g>
+    <g stroke="#fff" stroke-width="3">
+      <circle cx="345" cy="122" r="7" fill="#cb8314"/><circle cx="840" cy="75" r="8" fill="#0c7057"/>
+    </g>
+  </g>
+</svg>
