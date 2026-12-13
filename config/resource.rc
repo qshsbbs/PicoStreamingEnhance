@@ -1,0 +1,11 @@
+#include <windows.h>
+#define PSS_DESCRIPTION "PicoStreamingEnhance Settings"
+#define PSS_FILE "PicoStreamingEnhance.exe"
+#define PSS_TYPE VFT_APP
+#include "../version.rc"
+1 24 "app.manifest"
+1 ICON "..\\app.ico"
+
+// WebView2 UI（HTML/CSS/JS）
+200 RCDATA "web\\index.html"
+201 RCDATA "..\\stream-horizon.png"

@@ -1,0 +1,7 @@
+#include <windows.h>
+#define PSS_DLL
+#define PSS_DESCRIPTION "PicoStreamingEnhance streaming component"
+#define PSS_FILE "ps_common.dll"
+#define PSS_TYPE VFT_DLL
+#include "../version.rc"
+206 RCDATA "..\\LICENSE"

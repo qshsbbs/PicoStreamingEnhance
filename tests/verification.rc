@@ -1,0 +1,4 @@
+#include <windows.h>
+1 24 "config\\app.manifest"
+101 RCDATA "build\\ps_common.dll"
+104 RCDATA "pico_bitrate.ini"

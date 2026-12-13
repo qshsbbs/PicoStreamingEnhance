@@ -1,0 +1,708 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PicoStreamingEnhance 3.0 · 串流设置</title>
+<style>
+:root {
+  --paper:#f5f6f1; --ink:#1a342d; --muted:#526860; --line:#dbe3db;
+  --accent:#11614f; --soft:#e3f1e9; --input:#f7f9f6;
+  --inset:24px; --gap:16px; --pad:18px; --field:36px; --row:49px;
+  --heading:18px; --label:14px; --note:13px; --header:64px; --hero:96px; --footer:76px;
+  color-scheme:light;
+}
+* { box-sizing:border-box }
+body,h1,h2,h3,p { margin:0 }
+body {
+  height:100vh; overflow:hidden; background:var(--paper); color:var(--ink);
+  font:var(--label)/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif;
+  -webkit-font-smoothing:antialiased; user-select:none; font-variant-numeric:tabular-nums;
+}
+button,input,select { font:inherit; color:inherit; border:0; background:none; padding:0 }
+button,select,.switch { cursor:pointer }
+button,select,input { transition:background-color .16s,border-color .16s,color .16s,box-shadow .16s }
+button:disabled,select:disabled,input:disabled { cursor:wait; opacity:.62 }
+button:focus-visible, select:focus-visible, input:focus-visible, .switch input:focus-visible + span {
+  outline:2px solid #199275; outline-offset:2px
+}
+svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-linecap:round;
+  stroke-linejoin:round; stroke-width:1.8; flex:none; pointer-events:none }
+.app {
+  height:100%; display:flex; flex-direction:column; border:1px solid #c7d1c8; border-radius:18px;
+  overflow:hidden; background:var(--paper)
+}
+.maximized .app { border-radius:0; border-color:transparent }
+.titlebar,.actions,.topline,.brand,.row,.status,.lead,.btn,.help-head,.hint,.window-buttons,.service,.group {
+  display:flex; align-items:center
+}
+.titlebar {
+  flex:none; height:var(--header); padding:0 calc(var(--inset) - 6px) 0 var(--inset);
+  gap:16px
+}
+.brand { gap:10px; margin-right:auto; font-family:"Segoe UI","Microsoft YaHei UI",sans-serif }
+.brand strong { font-size:19px; font-weight:700; letter-spacing:-.45px }
+.brand em { font:500 14px/18px "Microsoft YaHei UI",sans-serif; border-left:1px solid #cad4ca;
+  color:var(--muted); padding-left:13px; margin-left:3px }
+.logo { height:36px; width:36px; border-radius:11px; background:var(--accent); color:white;
+  display:grid; place-items:center; transition:transform .3s }
+.logo:hover { transform:rotate(-6deg) }
+.logo svg { width:25px; height:25px }
+.logo path,.logo circle { stroke-dasharray:1; animation:draw .75s ease-out }
+@keyframes draw { from {stroke-dashoffset:1} to {stroke-dashoffset:0} }
+.service { gap:9px; font-size:var(--note); color:var(--muted) }
+.dot { display:inline-block; flex:none; width:7px; height:7px; border-radius:50%; background:#8a9992 }
+.dot.ok { background:#238961; box-shadow:0 0 0 3px #22886318 }
+.dot.warn { background:#c98331; box-shadow:0 0 0 3px #df90311f }
+.window-buttons { gap:3px }
+.win,.help { display:grid; place-items:center; width:32px; height:30px; color:var(--muted); border-radius:8px }
+.win:hover,.help:hover { background:#dfe9df; color:var(--accent) }
+.win svg { width:16px; height:16px; stroke-width:1.6; transition:transform .22s }
+.close:hover { color:#a54138; background:#f7e3de }
+.close:hover svg { transform:rotate(90deg) }
+.maximized .expand,body:not(.maximized) .restore { display:none }
+
+/* 横幅的插画和安装器共用一份离线资源。 */
+.lead {
+  flex:none; margin:0 var(--inset); height:var(--hero); padding:0 25px; color:white;
+  background:#104b40 url("../../stream-horizon.png") right center / auto 100% no-repeat;
+  border-radius:16px; position:relative; isolation:isolate
+}
+.lead h1 { font-size:23px; font-weight:650; line-height:1.35; letter-spacing:.4px }
+.lead p { font-size:var(--note); margin-top:7px; color:#d5ebe1; line-height:1.6 }
+.tabs { display:none }
+.content { min-height:0; flex:1; margin-top:var(--gap); padding:0 var(--inset); overflow:auto;
+  scrollbar-width:thin; scrollbar-color:#b9c8bf transparent }
+.panels {
+  display:grid; grid-template-columns:1fr 1.12fr 1fr; min-height:100%;
+  gap:var(--gap); width:100%; max-width:1460px; margin:0 auto
+}
+.card {
+  min-width:0; display:flex; flex-direction:column; background:#fff;
+  border:1px solid var(--line); border-radius:17px; padding:var(--pad);
+  animation:enter .28s ease-out; overflow-wrap:anywhere
+}
+@keyframes enter {from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.topline { gap:10px; margin-bottom:8px }
+.topline h2 { flex:1; font-size:var(--heading); line-height:1.45; font-weight:650 }
+.symbol { width:36px; height:36px; display:grid; place-items:center; background:var(--soft);
+  border-radius:11px; flex:none; color:var(--accent) }
+.symbol svg { width:21px; height:21px; transition:transform .22s }
+.card:hover .symbol svg, .btn:hover svg { transform:scale(1.09) }
+#frame .symbol { background:#e7eff9; color:#386595 }
+#voice .symbol { background:#faefdb; color:#95611d }
+.help { height:28px; width:28px; margin-right:0; color:#71867c }
+.help svg { width:18px; height:18px }
+.desc,.message,.status,.hint,.caption { font-size:var(--note); color:var(--muted); line-height:1.58 }
+.desc { margin-bottom:9px }
+.row { min-height:var(--row); gap:8px; justify-content:space-between }
+.row + .row { border-top:1px solid #edf1eb }
+.row label:not(.switch),.row .label { flex:1; min-width:0; font-weight:500 }
+.row small { font-size:var(--note); color:var(--muted); font-weight:400 }
+.helper { display:block; font-size:var(--note); font-weight:400; color:var(--muted) }
+.field,select,.device {
+  display:flex; align-items:center; background:var(--input); border:1px solid #d5dfd7;
+  height:var(--field); border-radius:9px; font-size:var(--label); color:#203e34; min-width:0
+}
+.field { flex:none; width:120px; padding:0 10px; gap:8px }
+.field:focus-within { border-color:#3e8872; background:white; box-shadow:0 0 0 3px #197c6020 }
+.field input { flex:1; min-width:0; width:100%; height:100%; text-align:right; font-weight:600; outline:none }
+.field span { font-size:12px; color:var(--muted) }
+input[type=number]::-webkit-inner-spin-button { -webkit-appearance:none }
+select { max-width:68%; padding:0 8px; font-size:var(--note) }
+.device { padding:0 10px; width:100%; margin:6px 0 8px; font-size:var(--label) }
+.switch { flex:none; width:40px; height:23px; position:relative; display:block }
+.switch input { position:absolute; width:100%; height:100%; opacity:0; margin:0; cursor:pointer }
+.switch span { display:block; position:absolute; inset:0; pointer-events:none; border-radius:22px;
+  background:#aab8b0; transition:background .22s }
+.switch span:after { content:""; position:absolute; inset:3px auto auto 3px;
+  width:17px; height:17px; background:white; border-radius:50%; box-shadow:0 1px 3px #20392c38;
+  transition:transform .22s cubic-bezier(.2,.8,.4,1.15) }
+.switch input:checked + span { background:var(--accent) }
+.switch input:checked + span:after { transform:translateX(17px) }
+.switch input:disabled + span { opacity:.53 }
+.switch input:disabled { cursor:not-allowed }
+#frame .row { min-height:calc(var(--row) - 10px) }
+.thresholds { display:grid; grid-template-columns:1fr 1fr 1fr; gap:9px; margin:8px 0 3px }
+.thresholds label { min-width:0; display:block; color:var(--muted); font-size:var(--note) }
+.thresholds .field { width:100%; margin-top:5px; padding:0 8px; gap:5px }
+.thresholds input { font-size:var(--label); text-align:left }
+.card-bottom { margin-top:auto; padding-top:8px }
+.message { background:#f2f6f1; padding:8px 11px; border-radius:10px; color:#466153 }
+.status { align-items:flex-start; gap:9px; white-space:pre-line }
+.status .dot { margin:7px 0 0 1px }
+#aswState { display:block; margin-bottom:9px }
+#aswNative { width:100%; min-height:var(--field); height:auto; font-size:var(--note); padding:5px 8px }
+#voice .row { margin-top:3px }
+#voice .desc { margin-bottom:18px }
+#voice .device-label { line-height:1.5 }
+#voice .field { width:98px }
+#conv { display:block; font-weight:400; color:var(--muted); font-size:var(--note) }
+#guardStatus { margin-top:12px }
+
+/* 操作栏独立于内容滚动区，提示变化不会挤动表单。 */
+.actions { min-height:var(--footer); flex:none; margin:0 var(--inset); gap:18px; justify-content:space-between }
+.hint { flex:1; min-width:0; gap:9px; font-size:var(--note) }
+.hint svg { color:var(--accent); width:17px; height:17px }
+.group { gap:10px }
+.btn {
+  flex:none; height:42px; background:var(--accent); color:white; border-radius:11px;
+  padding:0 22px; justify-content:center; gap:8px; font-weight:600; font-size:14px; white-space:nowrap
+}
+.btn svg { width:17px; height:17px; transition:transform .18s }
+.btn:hover { background:#0b503f }
+.btn.secondary { border:1px solid #c3d6c8; background:#e8f0e7; color:#215b4a }
+.btn.secondary:hover { background:#dae9db }
+.btn:active { transform:translateY(1px) }
+.btn.loading svg { animation:spin .9s linear infinite }
+@keyframes spin { to {transform:rotate(360deg)} }
+#toast {
+  position:fixed; z-index:2; left:50%; bottom:calc(var(--footer) - 5px); transform:translate(-50%,8px);
+  background:#173f35; color:white; padding:11px 18px; border-radius:11px; font-size:13px;
+  opacity:0; pointer-events:none; transition:.18s; box-shadow:0 6px 24px #152b2624; width:max-content; max-width:86%
+}
+#toast.show { opacity:1; transform:translate(-50%,0) }
+dialog { width:min(480px,90vw); max-height:84vh; border:none; border-radius:18px; color:var(--ink);
+  padding:22px 26px; box-shadow:0 18px 75px #102e2b3b; scrollbar-width:thin; font-size:14px }
+dialog::backdrop { background:#122f2959 }
+.help-head { justify-content:space-between; margin-bottom:12px }
+.help-head h2 { font-size:19px }
+dialog h3 { font-size:14px; margin:15px 0 4px }
+dialog p { line-height:1.75; color:var(--muted) }
+dialog .btn { margin:19px 0 0 auto; height:36px }
+
+/* 同时响应窗口宽高和系统缩放后的 CSS 视口。 */
+@media (min-width:1400px) and (min-height:800px) {
+  :root { --pad:26px; --gap:22px; --inset:36px; --field:42px; --row:66px; --label:16px; --note:14px;
+    --heading:20px; --header:82px; --hero:124px; --footer:96px }
+  .panels { max-width:none }
+  .lead,.actions { margin-inline:max(var(--inset),calc((100% - 1480px) / 2)) }
+  .content { padding-inline:max(var(--inset),calc((100% - 1480px) / 2)) }
+  .card { padding-block:22px }
+}
+/* 大屏等比放大控件，窗口按钮仍贴近右上角。 */
+@media (min-width:1700px) and (min-height:955px) { .app { zoom:1.125 } }
+@media (min-width:1910px) and (min-height:1050px) { .app { zoom:1.25 } }
+@media (min-width:2260px) and (min-height:1260px) { .app { zoom:1.5 } }
+@media (min-width:2600px) and (min-height:1470px) { .app { zoom:1.75 } }
+@media (min-width:3000px) and (min-height:1680px) { .app { zoom:2 } }
+@media (min-width:1101px) and (min-height:634px) and (max-height:660px) {
+  .card { padding-block:16px }
+  #frame .row { min-height:37px }
+  #aswState { line-height:1.38; margin-bottom:5px }
+}
+@media (max-width:1100px), (max-height:633px) {
+  :root { --pad:15px; --inset:17px; --gap:12px; --header:58px; --hero:85px; --footer:68px;
+    --label:13px; --note:12px; --heading:16px; --field:32px; --row:46px }
+  .lead { padding-inline:20px }
+  .lead h1 { font-size:20px }
+  .lead p { margin-top:4px }
+  .symbol { width:31px; height:31px; border-radius:9px }
+  .symbol svg { width:19px; height:19px }
+  .topline { gap:8px; margin-bottom:9px }
+  .field { width:107px }
+  .field span { font-size:11px }
+  .card-bottom { padding-top:8px }
+  .thresholds { gap:6px; margin:7px 0 }
+  .message { padding:8px 10px }
+  #voice .desc { margin-bottom:10px }
+  .btn { height:39px; font-size:13px; padding-inline:16px }
+}
+@media (min-height:586px) and (max-height:610px) {
+  .lead { height:76px }
+}
+@media (max-width:960px) {
+  :root { --gap:10px; --inset:14px; --pad:13px }
+  .lead { background-size:auto 100% }
+  .row { gap:5px }
+  .field { width:100px; padding:0 8px }
+  .thresholds .field { padding:0 6px; gap:3px }
+  select { max-width:70%; padding-inline:5px }
+  .actions { gap:10px }
+  .brand { gap:8px }
+}
+@media (max-height:585px) {
+  :root { --pad:12px; --gap:9px; --header:48px; --hero:56px; --footer:57px;
+    --row:40px; --field:29px; --label:13px; --note:12px; --heading:15px }
+  .lead { border-radius:12px; padding-inline:16px }
+  .lead h1 { font-size:16px }
+  .lead p { margin-top:0; line-height:1.4 }
+  .logo { width:30px; height:30px; border-radius:9px }
+  .logo svg { width:22px; height:22px }
+  .topline { margin-bottom:5px }
+  .symbol { width:28px; height:28px }
+  .desc,#voice .desc { margin-bottom:5px }
+  .message { padding:6px 9px; line-height:1.45 }
+  #frame .row { min-height:34px }
+  #aswState { margin-bottom:5px }
+  .thresholds { margin:5px 0 1px }
+  .thresholds .field { margin-top:3px }
+  .btn { height:36px }
+  #guardStatus { margin-top:6px }
+  .device { margin-block:4px }
+}
+@media (max-width:849px) {
+  .tabs { display:flex; gap:5px; margin:var(--gap) var(--inset) 0; flex:none }
+  .tabs button { flex:1; border-radius:8px; font-weight:600; padding:7px; color:var(--muted) }
+  .tabs button:hover { background:#e9efe8 }
+  .tabs button[aria-selected=true] { background:#d8eae0; color:#124e40 }
+  .panels { display:flex; flex-direction:column; min-height:100% }
+  .card { flex:1 }
+  .card:not(.active) { display:none }
+  .card { border-radius:14px; padding-inline:20px }
+  .lead p { max-width:72%; line-height:1.45 }
+  .lead { background-position:right center; background-size:auto 100% }
+  .lead:before { content:""; position:absolute; inset:0; z-index:-1; border-radius:inherit;
+    background:linear-gradient(90deg,#104b40 42%,#104b40ee 66%,transparent 92%) }
+  .thresholds { gap:12px }
+  .group { gap:8px }
+  .field { width:125px }
+  .helper { display:inline; margin-left:12px }
+  .hint { line-height:1.42 }
+}
+@media (max-width:700px) {
+  .service,.brand em { display:none }
+  .actions { flex-direction:column; justify-content:center; align-items:stretch; gap:6px; padding:9px 0 12px }
+  .hint { flex:none; font-size:12px; min-height:18px }
+  .group .btn { flex:1; padding-inline:7px }
+  .brand strong { font-size:17px }
+  .lead p { max-width:78% }
+  .lead { background-position:right center }
+}
+@media (max-width:849px) and (max-height:635px) {
+  :root { --header:45px; --hero:39px; --footer:55px; --row:38px; --pad:10px; --field:29px; --gap:7px }
+  .lead h1 { font-size:15px }
+  .lead p { display:none }
+  .lead { background-size:auto 100%; border-radius:10px }
+  .tabs button { padding:4px 6px }
+  .card { padding-inline:15px }
+  .card-bottom { padding-top:6px }
+  .topline { margin-bottom:4px }
+  .actions { padding-block:7px }
+  .actions .btn { height:34px }
+  .message { padding:6px 9px }
+  #frame .row { min-height:32px }
+  .thresholds { margin:4px 0 }
+}
+@media (max-width:700px) and (max-height:490px) {
+  .hint { display:none }
+  .topline { margin-bottom:2px }
+  .desc,#voice .desc { margin-bottom:3px }
+}
+@media (max-height:438px) {
+  :root { --hero:36px; --footer:51px; --header:42px; --gap:6px; --pad:9px; --row:36px }
+  .lead p { display:none }
+  .lead h1 { font-size:15px }
+  .titlebar { height:42px }
+  .topline { margin-bottom:3px }
+}
+/* 矮屏把辅助说明收进问号，保留所有输入、状态与操作。 */
+@media (max-height:509px) {
+  :root { --hero:38px; --row:37px; --gap:7px; --pad:10px; --header:44px; --footer:52px }
+  .lead p,.desc,#voice .message { display:none }
+  .lead h1 { font-size:15px }
+  .topline { margin-bottom:4px }
+  #frame .row { min-height:31px }
+  .thresholds { margin:3px 0 0 }
+  .card-bottom { padding-top:5px }
+  .message { padding-block:4px }
+  .row { line-height:1.34 }
+}
+@media (max-height:459px) {
+  #bitrate .message { display:none }
+  #bitrate .card-bottom { padding:0 }
+  #frame .card-bottom { display:flex; align-items:center; gap:9px }
+  #aswNative { width:auto; min-width:0; font-size:12px }
+  #aswState { margin:0; flex:1; line-height:1.35 }
+  .thresholds .field { margin-top:1px }
+}
+@media (max-height:434px) {
+  :root { --header:40px; --hero:32px; --gap:5px; --pad:7px; --row:35px; --footer:47px; --field:27px }
+  .titlebar { height:40px }
+  .actions .btn,.btn { height:32px }
+  .topline { margin-bottom:1px }
+  #frame .row { min-height:29px }
+  .tabs button { padding-block:2px }
+  .card { padding-block:7px }
+  .thresholds { margin-top:1px }
+}
+@media (min-width:850px) and (max-width:939px) {
+  .topline { gap:6px }
+  #voice h2 { font-size:15px }
+}
+@media (prefers-reduced-motion:reduce) {
+  *,*::after,*::before { transition:none!important; animation:none!important }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="titlebar">
+    <div class="brand">
+      <span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M2 8a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-5l-2-2h-2l-2 2H4a2 2 0 0 1-2-2Z"/><circle pathLength="1" cx="8.5" cy="12" r="1.6"/><circle pathLength="1" cx="15.5" cy="12" r="1.6"/></svg></span>
+      <strong>PicoStreamingEnhance 3.0</strong><em>串流设置</em>
+    </div>
+    <div class="service"><span id="serviceDot" class="dot"></span><span id="serviceText">正在检查串流服务</span></div>
+    <div class="window-buttons">
+      <button class="win" id="btnMin" title="最小化"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16"/></svg></button>
+      <button class="win" id="btnMax" title="最大化"><svg viewBox="0 0 24 24" aria-hidden="true" class="expand"><path d="M5 5h14v14H5Z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true" class="restore"><path d="M5 8h11v11H5ZM8 8V5h11v11h-3"/></svg></button>
+      <button class="win close" id="btnClose" title="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+    </div>
+  </header>
+  <div class="lead">
+    <div>
+      <h1>设置完成后，无需后台常驻</h1>
+      <p>保存后即可关闭面板。码率和麦克风设置随串流服务生效，插帧控制随 SteamVR 启动。</p>
+    </div>
+  </div>
+  <nav class="tabs" role="tablist" aria-label="设置分区">
+    <button role="tab" aria-controls="bitrate" aria-selected="true">串流码率</button>
+    <button role="tab" aria-controls="frame" aria-selected="false">自适应插帧</button>
+    <button role="tab" aria-controls="voice" aria-selected="false">麦克风</button>
+  </nav>
+  <main class="content">
+    <div class="panels">
+      <section class="card active" id="bitrate">
+        <div class="topline">
+          <span class="symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18l6-7 4 4 8-10m-6 0h6v6"/></svg></span>
+          <h2>串流码率</h2><button class="help" aria-label="码率帮助" title="查看码率说明"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.55 2.55 0 1 1 4.1 2c-1 .65-1.6 1.1-1.6 2.4m0 3h.01"/></svg></button>
+        </div>
+        <p class="desc">双眼合计，只需调整正在使用的编码格式。</p>
+        <div class="row" data-tip="填 0 沿用 PICO 互联的设置。建议先用默认值测试。">
+          <label for="h264">H.264<span class="helper">建议保留默认</span></label>
+          <div class="field"><input type="number" id="h264" min="0" max="2000" value="0"><span>Mbps</span></div>
+        </div>
+        <div class="row" data-tip="提高码率可以保留更多细节，也会增加传输和解码压力。">
+          <label for="h265">H.265<span class="helper">建议低于 500</span></label>
+          <div class="field"><input type="number" id="h265" min="0" max="2000" value="400"><span>Mbps</span></div>
+        </div>
+        <div class="row" data-tip="AV1 码率过高可能让头显解码跟不上。若有卡顿，请先降低码率。">
+          <label for="av1">AV1<span class="helper">建议不超过 400</span></label>
+          <div class="field"><input type="number" id="av1" min="0" max="2000" value="300"><span>Mbps</span></div>
+        </div>
+        <div class="row" data-tip="设置上限后，三种编码格式的设定值都不能超过这个数。">
+          <label for="cap">总码率上限<span class="helper">0 表示不另设上限</span></label>
+          <div class="field"><input type="number" id="cap" min="0" max="2000" value="0"><span>Mbps</span></div>
+        </div>
+        <div class="card-bottom">
+          <p class="message">编码码率填 0 沿用 PICO 互联设置。实际码率会随画面和游戏帧率变化。</p>
+        </div>
+      </section>
+
+      <section class="card" id="frame">
+        <div class="topline">
+          <span class="symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4H5a2 2 0 0 0-2 2v3m0 6v3a2 2 0 0 0 2 2h2m10 0h2a2 2 0 0 0 2-2v-3m0-6V6a2 2 0 0 0-2-2h-2M7 13h2l2-5 3 8 1.5-4H17"/></svg></span>
+          <h2>自适应插帧</h2><button class="help" aria-label="插帧帮助" title="查看插帧说明"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.55 2.55 0 1 1 4.1 2c-1 .65-1.6 1.1-1.6 2.4m0 3h.01"/></svg></button>
+        </div>
+        <p class="desc">更改后自动保存。首次解锁请重启串流服务。</p>
+        <div class="row" data-tip="解锁插帧时的半速限制，实际游戏帧率仍取决于电脑负载。">
+          <label for="driverUnlock">解除插帧时的 45 帧限制</label><label class="switch"><input type="checkbox" id="driverUnlock" aria-label="解除插帧时的 45 帧限制"><span></span></label>
+        </div>
+        <div class="row" data-tip="请先开启上方解锁。按游戏提交帧率自动开关 PICO 插帧。">
+          <label for="aswEnabled">自动切换插帧</label><label class="switch"><input type="checkbox" id="aswEnabled" aria-label="自动切换插帧"><span></span></label>
+        </div>
+        <div class="row" data-tip="例如 45 / 90 档，低于 45 帧开启，高于 90 帧关闭，中间保持原状。">
+          <label for="aswPreset">切换档位</label>
+          <select id="aswPreset">
+            <option value="45-45">默认 · 45 FPS</option><option value="45-90">45 / 90 FPS</option>
+            <option value="90">90 Hz · 85 / 90</option><option value="72">72 Hz · 68 / 72</option><option value="custom">自定义</option>
+          </select>
+        </div>
+        <div class="thresholds">
+          <label data-tip="游戏帧率连续低于这个数值时开启插帧。">低于时开启
+            <span class="field"><input id="aswEnter" type="number" min="10" max="240" value="45"><span>FPS</span></span>
+          </label>
+          <label data-tip="游戏帧率连续高于这个数值时关闭插帧。">高于时关闭
+            <span class="field"><input id="aswExit" type="number" min="10" max="240" value="45"><span>FPS</span></span>
+          </label>
+          <label data-tip="可设 1 到 60 秒。延长等待时间能减少帧率波动造成的反复切换。">持续时间
+            <span class="field"><input id="aswHold" type="number" min="1" max="60" value="4"><span>秒</span></span>
+          </label>
+        </div>
+        <div class="card-bottom">
+          <p class="status" id="aswState" role="status">正在读取插帧状态…</p>
+          <button class="btn secondary" id="aswNative" data-tip="立即停止自动切换并尝试关闭 PICO 插帧，恢复游戏原生帧率。">切换到原生模式</button>
+        </div>
+      </section>
+
+      <section class="card" id="voice">
+        <div class="topline">
+          <span class="symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3m-3 0h6"/></svg></span>
+          <h2>麦克风延迟守卫</h2><label class="switch"><input type="checkbox" id="mic" aria-label="麦克风延迟守卫" checked><span></span></label><button class="help" aria-label="麦克风帮助" title="查看麦克风说明"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.55 2.55 0 1 1 4.1 2c-1 .65-1.6 1.1-1.6 2.4m0 3h.01"/></svg></button>
+        </div>
+        <p class="desc">清理积压的语音，减少切换世界后的延迟。</p>
+        <div data-tip="设备名只需填一段能识别虚拟麦克风的文字，匹配时忽略大小写。">
+          <label class="device-label" for="dev">匹配设备名称</label>
+          <input id="dev" class="device" type="text" value="PicoStreamingMicrophone" placeholder="PicoStreamingMicrophone" spellcheck="false">
+        </div>
+        <div class="row" data-tip="积压达到阈值后一次清空。频繁清理可能造成语音断续。">
+          <label for="threshold">清理阈值<span id="conv"></span></label>
+          <div class="field"><input type="number" id="threshold" min="0" max="1000" step="10" value="0"><span>ms</span></div>
+        </div>
+        <div class="card-bottom">
+          <p class="message">建议从 100 至 300 ms 开始。填 0 会每轮清理，语音断续时可适当调高。</p>
+          <div class="status" id="guardStatus" role="status">
+            <span class="dot" id="guardDot"></span><span id="guardText">正在读取守卫状态…</span>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <footer class="actions">
+    <div class="hint" id="hint">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5m0-3h.01"/></svg>
+      <span id="hintText">修改码率后请重新串流。重启服务会短暂断开连接。</span>
+    </div>
+    <div class="group">
+      <button class="btn secondary" id="btnRestart" data-tip="保存配置并重启串流服务，当前连接会中断，随后请重新连接。">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7M21 3v6h-6"/></svg>应用并重启服务
+      </button>
+      <button class="btn" id="btnSave" data-tip="保存码率和麦克风设置。重新串流后生效，面板可以直接关闭。">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2ZM17 21v-8H7v8M7 3v5h8"/></svg>保存配置
+      </button>
+    </div>
+  </footer>
+</div>
+<div id="toast" role="status"></div>
+<dialog id="guide" aria-labelledby="guideTitle">
+  <div class="help-head"><h2 id="guideTitle"></h2><button class="win close" title="关闭说明"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>
+  <div id="guideBody"></div>
+  <button class="btn">知道了</button>
+</dialog>
+<template id="bitrateGuide">
+  <h3>先确认编码格式</h3>
+  <p>在 PICO 互联中查看当前使用的编码。只修改对应一行，填入左右眼合计的 Mbps 数值。填 0 时沿用 PICO 互联设置。</p>
+  <h3>怎么选码率</h3>
+  <p>码率越高，复杂画面通常越清晰，对连接和头显解码的要求也越高。建议逐步调整。设置总上限后，每一项都要小于或等于它，填 0 则不额外设限。</p>
+  <h3>何时生效</h3>
+  <p>保存配置后重新连接串流即可。重启电脑后串流服务会读取已保存的设置，无需再打开面板。编码器会预留约 20% 的峰值空间。例如设为 300 Mbps，编码目标约为 250 Mbps。画面变化少或帧率较低时实际码率可能更低，瞬时传输速率仍可能波动。</p>
+</template>
+<template id="frameGuide">
+  <h3>先解锁，再开启自动切换</h3>
+  <p>开启解除 45 帧限制的开关，首次使用请应用并重启服务，再连接头显。实际帧率取决于游戏负载。插帧选项会单独自动保存，启用后 SteamVR 会启动控制组件，面板可以关闭。</p>
+  <h3>如何选择档位</h3>
+  <p>程序看的是游戏提交给 SteamVR 的帧率。默认档设为 10 秒时，连续低于 45 FPS 达 10 秒会开启插帧，连续高于 45 FPS 达 10 秒会关闭。等于 45 时保持原状。</p>
+  <p>选择 45 / 90 档后，关闭条件变为高于 90 FPS。两条阈值之间保持当前状态。增大持续时间可以减少反复切换。头显刷新率请在 PICO 互联中设置。</p>
+  <h3>切换到原生模式</h3>
+  <p>会停止自动切换，并尝试关闭 PICO 插帧。操作时请让 PICO 互联窗口保持可用。</p>
+</template>
+<template id="voiceGuide">
+  <h3>什么时候需要守卫</h3>
+  <p>切换世界或游戏卡顿后，如果队友听到的语音总慢半拍，可以开启守卫并保存。守卫由串流服务运行，关闭面板后仍可工作。</p>
+  <h3>找不到设备时</h3>
+  <p>先确认头显已连接，再核对 Windows 里的录音设备名。如果改过名字，可以填写能唯一识别 PICO 麦克风的一段文字，匹配时忽略大小写。</p>
+  <h3>如何设置阈值</h3>
+  <p>允许范围为 0 至 1000 毫秒。设为 200 ms 时，积压达到 0.2 秒就会清空。填 0 会每轮清理，如果语音断续，请提高阈值。</p>
+</template>
+<script>
+const $ = id => document.getElementById(id);
+const wv = window.chrome && window.chrome.webview ? window.chrome.webview : null;
+
+function toast(msg){
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(t._timer);
+  t._timer = setTimeout(()=>t.classList.remove('show'), 3100);
+}
+
+/* 阈值 → 秒换算 */
+function syncConv(){
+  const ms = +$('threshold').value || 0;
+  const s = ms / 1000;
+  $('conv').textContent = '≈ ' + (s === 0 ? '0' : s.toFixed(s < 1 ? 2 : 1).replace(/0+$/,'').replace(/\.$/,'')) + ' 秒';
+}
+$('threshold').addEventListener('input', syncConv);
+syncConv();
+
+$('aswPreset').addEventListener('change',()=>{
+  const preset=$('aswPreset').value;
+  if(preset==='custom'){ $('aswEnter').focus(); return; }
+  const [enter,exit]={'45-45':[45,45],'45-90':[45,90],'72':[68,72],'90':[85,90]}[preset];
+  $('aswEnter').value=enter;
+  $('aswExit').value=exit;
+  updateAsw();
+});
+let operationPending=false;
+let unlockEnabled=false;
+$('aswEnabled').disabled=true;
+function setOperationPending(value){
+  operationPending=value;
+  document.querySelectorAll('.content input,#aswNative,.content select,#btnSave,#btnRestart,#btnClose').forEach(el=>el.disabled=value);
+  $('aswEnabled').disabled=value || !unlockEnabled;
+  if(!value) document.querySelectorAll('.btn.loading').forEach(el=>el.classList.remove('loading'));
+}
+function submitOperation(payload){
+  if(operationPending || !wv) return;
+  setOperationPending(true);
+  try { wv.postMessage(payload); }
+  catch { setOperationPending(false); toast('操作未发送，请重试'); }
+}
+$('aswNative').addEventListener('click',()=>submitOperation({cmd:'nativeAsw'}));
+$('driverUnlock').addEventListener('change',()=>submitOperation({cmd:'driverUnlock',enabled:+$('driverUnlock').checked}));
+function updateAsw(){
+  if(!wv) return;
+  submitOperation({cmd:'adaptiveAsw', enabled:+$('aswEnabled').checked,
+    enter:Number($('aswEnter').value), exit:Number($('aswExit').value), hold:Number($('aswHold').value)});
+}
+for(const id of ['aswEnabled','aswEnter','aswExit','aswHold']) $(id).addEventListener('change',updateAsw);
+
+function collect(){
+  return {
+    h264: +$('h264').value || 0,
+    h265: +$('h265').value || 0,
+    av1:  +$('av1').value  || 0,
+    cap:  +$('cap').value  || 0,
+    threshold: +$('threshold').value || 0,
+    mic:  $('mic').checked ? 1 : 0,
+    dev:  $('dev').value.trim() || 'PicoStreamingMicrophone'
+  };
+}
+
+function save(restart){
+  if(operationPending) return;
+  for(const id of ['h264','h265','av1','cap','threshold']){
+    const input=$(id);
+    if(input.validity.badInput || input.validity.rangeOverflow || input.validity.rangeUnderflow){
+      showSection(input.closest('.card').id);
+      input.reportValidity();
+      return;
+    }
+  }
+  if(!wv){ toast('未连接后端（预览模式）'); return; }
+  const btn = restart ? $('btnRestart') : $('btnSave');
+  btn.classList.add('loading');
+  submitOperation(Object.assign({cmd: restart ? 'restart' : 'save'}, collect()));
+}
+
+$('btnSave').onclick    = () => save(false);
+$('btnRestart').onclick = () => save(true);
+
+/* 标题栏按钮 / 拖拽 */
+if(wv){
+  $('btnMin').onclick   = () => wv.postMessage({cmd:'minimize'});
+  $('btnMax').onclick   = () => wv.postMessage({cmd:'maximize'});
+  $('btnClose').onclick = () => wv.postMessage({cmd:'close'});
+}
+document.querySelector('.titlebar').addEventListener('mousedown', e=>{
+  if(e.button!==0 || e.target.closest('button')) return;
+  if(wv) wv.postMessage({cmd:'drag'});
+});
+
+/* ---------- 边缘拖拽调整窗口大小（无边框窗口靠 JS 检测边缘） ---------- */
+const EDGE = 7;
+const CURSORS = {left:'w-resize',right:'e-resize',top:'n-resize',bottom:'s-resize',
+  topleft:'nw-resize',topright:'ne-resize',bottomleft:'sw-resize',bottomright:'se-resize'};
+function edgeAt(x, y){
+  if(document.body.classList.contains('maximized') || $('guide').open) return '';
+  const w = window.innerWidth, h = window.innerHeight;
+  const l = x < EDGE, r = x > w - EDGE, t = y < EDGE, b = y > h - EDGE;
+  if (t && l) return 'topleft';
+  if (t && r) return 'topright';
+  if (b && l) return 'bottomleft';
+  if (b && r) return 'bottomright';
+  if (l) return 'left';
+  if (r) return 'right';
+  if (t) return 'top';
+  if (b) return 'bottom';
+  return '';
+}
+document.addEventListener('mousemove', e=>{
+  if (e.buttons) return;
+  const ed = edgeAt(e.clientX, e.clientY);
+  document.body.style.cursor = ed ? CURSORS[ed] : '';
+});
+document.addEventListener('mousedown', e=>{
+  const ed = edgeAt(e.clientX, e.clientY);
+  if (ed && wv && e.button===0){
+    e.preventDefault(); e.stopPropagation();
+    wv.postMessage({cmd:'resize', edge: ed});
+  }
+}, true);
+
+// 窄屏只切换分区可见性，保留未保存的输入和后台更新的状态。
+const tabs=[...document.querySelectorAll('[role=tab]')];
+function showSection(id){
+  for(const tab of tabs){
+    const selected=tab.getAttribute('aria-controls')===id;
+    $(tab.getAttribute('aria-controls')).classList.toggle('active',selected);
+    tab.setAttribute('aria-selected',String(selected));
+    tab.tabIndex=selected?0:-1;
+  }
+  document.querySelector('.content').scrollTop=0;
+}
+showSection('bitrate');
+tabs.forEach((tab,i)=>{
+  tab.onclick=()=>showSection(tab.getAttribute('aria-controls'));
+  tab.onkeydown=e=>{
+    if(e.key!=='ArrowLeft' && e.key!=='ArrowRight') return;
+    e.preventDefault();
+    const next=tabs[(i+(e.key==='ArrowLeft'?-1:1)+tabs.length)%tabs.length];
+    next.click();
+    next.focus();
+  };
+});
+document.querySelector('.content').addEventListener('focusin',e=>{
+  const card=e.target.closest('.card');
+  if(card && !card.classList.contains('active')) showSection(card.id);
+});
+const guide=$('guide');
+for(const card of document.querySelectorAll('.card')){
+  card.querySelector('.help').onclick=()=>{
+    $('guideTitle').textContent=card.querySelector('h2').textContent+'说明';
+    $('guideBody').replaceChildren($(card.id+'Guide').content.cloneNode(true));
+    guide.showModal();
+    guide.scrollTop=0;
+  };
+}
+for(const btn of guide.querySelectorAll('button')) btn.onclick=()=>guide.close();
+
+const hintText=$('hintText'), defaultHint=hintText.textContent;
+for(const el of document.querySelectorAll('[data-tip]')){
+  for(const event of ['mouseenter','focusin']) el.addEventListener(event,()=>{hintText.textContent=el.dataset.tip;});
+  for(const event of ['mouseleave','focusout']) el.addEventListener(event,()=>{hintText.textContent=defaultHint;});
+}
+
+/* 接收后端消息 */
+if(wv){
+  wv.addEventListener('message', e=>{
+    const m = e.data || {};
+    if(m.type === 'operationFinished'){ setOperationPending(false); return; }
+    if(m.type === 'window'){
+      document.body.classList.toggle('maximized',m.maximized);
+      $('btnMax').title=m.maximized?'还原':'最大化';
+    } else if(m.type === 'service'){
+      $('serviceDot').className='dot '+(m.count===1?'ok':m.count>1?'warn':'');
+      $('serviceText').textContent=m.count===1?'串流服务运行中':m.count>1?'多个串流进程在运行':'等待串流服务';
+    } else if(m.type === 'aswConfig'){
+      unlockEnabled=!!m.unlock;
+      $('driverUnlock').checked=unlockEnabled;
+      $('aswEnabled').checked=!!m.enabled;
+      $('aswEnabled').disabled=operationPending || !unlockEnabled;
+      $('aswPreset').value=({'45/45':'45-45','45/90':'45-90','85/90':'90','68/72':'72'})[m.enter+'/'+m.exit] || 'custom';
+      $('aswEnter').value=m.enter; $('aswExit').value=m.exit; $('aswHold').value=m.hold;
+    } else if(m.type === 'aswStatus'){
+      $('aswState').textContent=m.text;
+    } else if(m.type === 'config'){
+      $('h264').value = m.h264; $('h265').value = m.h265;
+      $('av1').value  = m.av1;  $('cap').value  = m.cap;
+      $('threshold').value = m.threshold || 0; syncConv();
+      $('mic').checked = !!m.mic;
+      if(m.dev) $('dev').value = m.dev;
+    } else if(m.type === 'status'){
+      const dot = $('guardDot'), txt = $('guardText');
+      dot.className = 'dot ' + (m.state === 'ok' ? 'ok' : (m.state === 'no_device' ? '' : 'warn'));
+      txt.textContent = m.text || '';
+    } else if(m.type === 'toast'){
+      toast(m.msg || '');
+    }
+  });
+  wv.postMessage({cmd:'ready'});
+} else {
+  $('serviceText').textContent='界面预览';
+  $('aswState').textContent='未连接插帧控制组件';
+  $('guardText').textContent='预览模式（未连接后端）';
+}
+</script>
+</body>
+</html>
