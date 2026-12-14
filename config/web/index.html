@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PicoStreamingEnhance 3.0 · 串流设置</title>
+<title>PicoStreamingEnhance 3.01 · 串流设置</title>
 <style>
 :root {
   --paper:#f5f6f1; --ink:#1a342d; --muted:#526860; --line:#dbe3db;
@@ -51,6 +51,11 @@ svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-linecap:ro
 .logo path,.logo circle { stroke-dasharray:1; animation:draw .75s ease-out }
 @keyframes draw { from {stroke-dashoffset:1} to {stroke-dashoffset:0} }
 .service { gap:9px; font-size:var(--note); color:var(--muted) }
+.diagnostics:not([hidden]) { display:flex; align-items:center; gap:5px; flex:none }
+.diagnostics button { display:flex; gap:5px; align-items:center; background:var(--soft);
+  color:var(--accent); border-radius:9px; height:30px; padding:0 10px; font-size:13px; white-space:nowrap }
+.diagnostics button:hover { background:#d2e7db }
+.diagnostics svg { width:16px; height:16px }
 .dot { display:inline-block; flex:none; width:7px; height:7px; border-radius:50%; background:#8a9992 }
 .dot.ok { background:#238961; box-shadow:0 0 0 3px #22886318 }
 .dot.warn { background:#c98331; box-shadow:0 0 0 3px #df90311f }
@@ -330,6 +335,24 @@ dialog .btn { margin:19px 0 0 auto; height:36px }
   .topline { gap:6px }
   #voice h2 { font-size:15px }
 }
+@media (max-width:975px) {
+  .debug .brand em { display:none }
+}
+@media (max-width:850px) {
+  .diagnostics button { width:30px; justify-content:center; padding:0 }
+  .diagnostics span { display:none }
+}
+@media (max-width:510px) {
+  .debug .titlebar { gap:6px; padding-inline:10px }
+  .debug .brand { gap:5px }
+  .debug .brand strong { font-size:15px; white-space:nowrap }
+  .debug .logo { height:27px; width:27px; border-radius:8px }
+  .debug .logo svg { width:21px; height:21px }
+  .debug .win { width:28px }
+}
+@media (max-width:410px) {
+  .debug .logo { display:none }
+}
 @media (prefers-reduced-motion:reduce) {
   *,*::after,*::before { transition:none!important; animation:none!important }
 }
@@ -340,9 +363,17 @@ dialog .btn { margin:19px 0 0 auto; height:36px }
   <header class="titlebar">
     <div class="brand">
       <span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M2 8a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-5l-2-2h-2l-2 2H4a2 2 0 0 1-2-2Z"/><circle pathLength="1" cx="8.5" cy="12" r="1.6"/><circle pathLength="1" cx="15.5" cy="12" r="1.6"/></svg></span>
-      <strong>PicoStreamingEnhance 3.0</strong><em>串流设置</em>
+      <strong>PicoStreamingEnhance 3.01</strong><em>串流设置</em>
     </div>
     <div class="service"><span id="serviceDot" class="dot"></span><span id="serviceText">正在检查串流服务</span></div>
+    <div class="diagnostics" id="diagnostics" role="group" aria-label="调试工具" hidden>
+      <button id="markIssue" aria-label="标记问题时刻" title="标记问题时刻" data-tip="遇到问题时按一下，在桌面日志中记录当前时间和运行状态。">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0"/></svg><span>标记问题时刻</span>
+      </button>
+      <button id="showLog" aria-label="打开日志" title="打开日志" data-tip="在资源管理器中选中桌面日志。只保留最近 512 KiB，不会自动上传。">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18"/></svg><span>打开日志</span>
+      </button>
+    </div>
     <div class="window-buttons">
       <button class="win" id="btnMin" title="最小化"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16"/></svg></button>
       <button class="win" id="btnMax" title="最大化"><svg viewBox="0 0 24 24" aria-hidden="true" class="expand"><path d="M5 5h14v14H5Z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true" class="restore"><path d="M5 8h11v11H5ZM8 8V5h11v11h-3"/></svg></button>
@@ -528,7 +559,7 @@ let unlockEnabled=false;
 $('aswEnabled').disabled=true;
 function setOperationPending(value){
   operationPending=value;
-  document.querySelectorAll('.content input,#aswNative,.content select,#btnSave,#btnRestart,#btnClose').forEach(el=>el.disabled=value);
+  document.querySelectorAll('.content input,#aswNative,.content select,#btnSave,#btnRestart,#btnClose,.diagnostics button').forEach(el=>el.disabled=value);
   $('aswEnabled').disabled=value || !unlockEnabled;
   if(!value) document.querySelectorAll('.btn.loading').forEach(el=>el.classList.remove('loading'));
 }
@@ -577,6 +608,8 @@ function save(restart){
 
 $('btnSave').onclick    = () => save(false);
 $('btnRestart').onclick = () => save(true);
+$('markIssue').onclick = () => submitOperation({cmd:'markIssue'});
+$('showLog').onclick = () => submitOperation({cmd:'showLog'});
 
 /* 标题栏按钮 / 拖拽 */
 if(wv){
@@ -668,7 +701,10 @@ if(wv){
   wv.addEventListener('message', e=>{
     const m = e.data || {};
     if(m.type === 'operationFinished'){ setOperationPending(false); return; }
-    if(m.type === 'window'){
+    if(m.type === 'diagnostics'){
+      $('diagnostics').hidden=!m.enabled;
+      document.body.classList.toggle('debug',!!m.enabled);
+    } else if(m.type === 'window'){
       document.body.classList.toggle('maximized',m.maximized);
       $('btnMax').title=m.maximized?'还原':'最大化';
     } else if(m.type === 'service'){

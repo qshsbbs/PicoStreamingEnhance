@@ -1,7 +1,7 @@
 #include <winver.h>
 1 VERSIONINFO
- FILEVERSION 3,0,0,0
- PRODUCTVERSION 3,0,0,0
+ FILEVERSION 3,0,1,0
+ PRODUCTVERSION 3,0,1,0
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0
  FILEOS VOS_NT_WINDOWS32
@@ -13,11 +13,11 @@ BEGIN
         BLOCK "080404b0"
         BEGIN
             VALUE "FileDescription", PSS_DESCRIPTION
-            VALUE "FileVersion", "3.0"
+            VALUE "FileVersion", "3.01"
             VALUE "InternalName", PSS_FILE
             VALUE "OriginalFilename", PSS_FILE
             VALUE "ProductName", "PicoStreamingEnhance"
-            VALUE "ProductVersion", "3.0"
+            VALUE "ProductVersion", "3.01"
         END
     END
     BLOCK "VarFileInfo"

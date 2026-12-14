@@ -29,6 +29,7 @@
 #endif
 
 #include "common.h"
+#include "stream_trace.h"
 #include "mic_guard.h"
 
 // 一次排空超过这个时长（ms）就认为“上游刚停顿过”，记为一次突发
@@ -375,6 +376,7 @@ static void GuardLoopBody() {
             }
             errCount = 0;
             opens++;
+            streamtrace::Trace(L"MicGuard OpenStream ok count=%u rate=%u channels=%u event=%d",opens,s.rate,s.channels,s.eventMode);
             lastNoDataTick = GetTickCount();
             LogFmt(L"[guard] stream open #%u: \"%s\" %uHz %uch (%s)",
                    opens, s.name, s.rate, s.channels,

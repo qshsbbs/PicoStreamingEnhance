@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1200 352" width="1200" height="352" role="img" aria-labelledby="title desc">
   <title id="title">PicoStreamingEnhance</title>
-  <desc id="desc">PICO 互联串流增强工具，版本 3.0，适用于 Windows x64，使用 MIT 许可。</desc>
+  <desc id="desc">PICO 互联串流增强工具，版本 3.01，适用于 Windows x64，使用 MIT 许可。</desc>
   <defs>
     <linearGradient id="sky" x2="0" y2="1">
       <stop stop-color="#072d32"/><stop offset=".58" stop-color="#12564f"/><stop offset="1" stop-color="#479181"/>
@@ -100,7 +100,7 @@
         <rect x="718" y="244" width="131" height="44" rx="22"/>
       </g>
       <g fill="#f5fffa" font-size="23" font-weight="600">
-        <text x="428" y="274">v3.0</text><text x="613" y="274">Windows x64</text><text x="798" y="274">MIT</text>
+        <text x="428" y="274">v3.01</text><text x="613" y="274">Windows x64</text><text x="798" y="274">MIT</text>
       </g>
       <g transform="translate(375 255)" fill="none" stroke="#abf6ce" stroke-width="2" stroke-linejoin="round">
         <path d="M1 1h10l11 11-10 10L1 11Z"/><circle cx="7" cy="7" r="1.35"/>

@@ -36,6 +36,7 @@
 #pragma comment(lib, "crypt32.lib")
 
 #include "common.h"
+#include "stream_trace.h"
 #include "mic_guard.h"
 
 #ifndef _countof
@@ -94,6 +95,11 @@ static inline void WriteBitrate(void* self, int v) { *(int*)((char*)self + OFF_B
 // logging (size-limited, thread-safe, no handle leak)
 // ----------------------------------------------------------------------------
 void LogLine(const wchar_t* msg) {
+    // 仅复制不含设备名、设备标识、用户路径的事件种类。
+    if (!wcsncmp(msg,L"half-rate ",10) || !wcsncmp(msg,L"PCVR override",13) ||
+        !wcsncmp(msg,L"fps unlock",10) || !wcsncmp(msg,L"PICO bitrate",12) ||
+        (!wcsncmp(msg,L"[guard] ",8) && !wcsstr(msg,L"device_id=") && !wcsstr(msg,L"stream open #")))
+        streamtrace::Push(msg);
     AcquireSRWLockExclusive(&g_logLock);
     HANDLE f = CreateFileW(g_logPath, FILE_APPEND_DATA,
                            FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
@@ -177,6 +183,8 @@ static void LoadConfig() {
     g_cfg = c;
     ReleaseSRWLockExclusive(&g_cfgLock);
 
+    streamtrace::Trace(L"LoadConfig override=%d H264=%d H265=%d AV1=%d cap=%d mic=%d unlock=%d fps=%d",
+        c.EnableOverride,c.H264_Mbps,c.H265_Mbps,c.AV1_Mbps,c.MaxCap_Mbps,g.Enable,c.FpsUnlock,c.FpsTarget);
     MicGuard_SetConfig(g);   // 守卫线程下一轮自动采用新配置
 
     if (c.LogLevel >= 1) {
@@ -229,6 +237,7 @@ static int ApplyOverride(void* self, int codec, int orig) {
     int width = *reinterpret_cast<const int*>(fields + OFF_WIDTH);
     int height = *reinterpret_cast<const int*>(fields + OFF_HEIGHT);
     if (width <= 0 || width != height) return orig;
+    streamtrace::Observe(codec,width,height,orig);
 
     Config c;
     AcquireSRWLockShared(&g_cfgLock);
@@ -445,6 +454,10 @@ static DWORD WINAPI InitThread(LPVOID) {
     GetModuleFileNameW(NULL, host, MAX_PATH);
     LogFmt(L"proxy loaded by host=%s", host);
 
+    if(pse::Enabled()) {
+        InterlockedExchange(&streamtrace::active,1);
+        streamtrace::Push(L"InitThread start");
+    }
     LoadConfig();
     ApplyDriverHalfRateExperiment(host);
     InterlockedExchange(&g_ready, 1);
@@ -456,6 +469,8 @@ static DWORD WINAPI InitThread(LPVOID) {
 
     // 启动麦克风延迟守卫（内部自带线程与重试逻辑，立即返回）
     MicGuard_Init(g_moduleDir);
+    streamtrace::Push(L"InitThread ready; MicGuard_Init returned");
+    streamtrace::Run();
     return 0;
 }
 

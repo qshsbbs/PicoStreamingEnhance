@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/cover.svg" width="100%" alt="PicoStreamingEnhance 3.0 · Windows x64 · MIT">
+  <img src="docs/cover.svg" width="100%" alt="PicoStreamingEnhance 3.01 · Windows x64 · MIT">
 </p>
 
 <p align="center">
@@ -9,13 +9,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/qshsbbs/PicoStreamingEnhance/releases/download/v3.0/PicoStreamingEnhance-Setup.exe"><img src="docs/download.svg" width="276" alt="下载 PicoStreamingEnhance 3.0 安装器"></a>
+  <a href="https://github.com/qshsbbs/PicoStreamingEnhance/releases/download/v3.01/PicoStreamingEnhance-3.01-Setup.exe"><img src="docs/download.svg" width="276" alt="下载 PicoStreamingEnhance 3.01 安装器"></a>
   <br>
   <sub>适配 PICO Connect 10.6.6 · Streaming Service 2.2.4.4</sub>
 </p>
 
 <p align="center">
-  <a href="#二怎么安装">安装</a> · <a href="#三使用方法">设置</a> · <a href="#五常见问题">常见问题</a> · <a href="https://github.com/qshsbbs/PicoStreamingEnhance/releases/tag/v3.0">更新记录</a>
+  <a href="#二怎么安装">安装</a> · <a href="#三使用方法">设置</a> · <a href="#五常见问题">常见问题</a> · <a href="CHANGELOG.md">更新记录</a>
 </p>
 
 ## 一、这是什么
@@ -37,16 +37,16 @@
 
 先确认原版 PICO 互联可以正常串流，并核对[适配版本](#四适配版本)。**安装会重启串流服务，当前连接会断开。**
 
-1. **下载**　只需 [PicoStreamingEnhance-Setup.exe](https://github.com/qshsbbs/PicoStreamingEnhance/releases/download/v3.0/PicoStreamingEnhance-Setup.exe)。安装包未签名，运行前可按[安全说明](#八安全说明)校验。
+1. **下载**　只需 [PicoStreamingEnhance-3.01-Setup.exe](https://github.com/qshsbbs/PicoStreamingEnhance/releases/download/v3.01/PicoStreamingEnhance-3.01-Setup.exe)。安装包未签名，运行前可按[安全说明](#八安全说明)校验。
 2. **准备**　结束串流，退出 SteamVR，关闭新旧版本的设置面板。升级用户建议先另存一份 `pico_bitrate.ini`。
-3. **安装**　双击安装器并允许管理员权限。核对检测到的 PICO 串流服务目录，设置面板建议保留默认目录，点击「安装」。
+3. **安装**　双击安装器并允许管理员权限。核对检测到的 PICO 串流服务目录，设置面板建议保留默认目录，需要排查问题时勾选「安装调试版本」，然后点击「安装」。
 4. **打开**　安装完成后点「立即打开」进入设置。点「确定」会退出安装器，之后可用桌面快捷方式打开。
 
 <details>
-<summary><strong>从 2.9 升级、卸载或恢复原版</strong></summary>
+<summary><strong>从 2.9 或 3.0 升级、卸载或恢复原版</strong></summary>
 
-- **升级**　安装器会保留已有配置。升级后请使用新的 PicoStreamingEnhance 入口。旧版面板和快捷方式可能仍在，请勿用旧版安装器卸载 3.0。
-- **卸载**　结束串流，退出 SteamVR 和面板。重新打开 3.0 安装器，确认目录与安装时一致，选择「卸载」。它会用校验过的备份恢复原厂 DLL，保留备份和 INI。
+- **升级**　安装器会保留已有配置。升级后请使用新的 PicoStreamingEnhance 入口。旧版面板和快捷方式可能仍在，请勿用旧版安装器卸载 3.01。
+- **卸载**　结束串流，退出 SteamVR 和面板。重新打开 3.01 安装器，确认目录与安装时一致，选择「卸载」。它会用校验过的备份恢复原厂 DLL，保留备份和 INI。
 - **恢复**　如果原始备份丢失、校验失败或 PICO 互联已更新，请使用官方安装程序修复 PICO 互联。避免混用不同版本的 DLL。
 
 </details>
@@ -103,9 +103,19 @@
 - **怎么看有没有工作？** 看面板中的运行时间和已处理音频时长是否持续增加。「已清理 0 次积压」也可能只是还没达到阈值。
 - **有什么局限？** VRChat 换世界时重建采集流，仍可能短暂停顿。守卫主要处理换世界后持续积累的语音延迟。
 
+### 调试日志
+
+如果遇到插帧迟迟不切换、重连后码率异常或麦克风延迟，可以用日志记录问题发生的时刻。
+
+1. 运行安装器，勾选「安装调试版本」并完成安装。新装默认关闭，升级时会显示已有选择。
+2. 复现问题时，在面板顶部点「标记问题时刻」。日志会写入 `USER_MARK`、已保存的设置和当前运行状态。窄窗口中，旗帜图标用于标记，文件夹图标用于打开日志。
+3. 点「打开日志」，资源管理器会选中桌面的 `PicoStreamingEnhance.log`。文件最多保留 **512 KiB**，写满后会清理最早的记录。请及时复制，分享前先检查内容。
+
+关闭面板后，串流组件仍会记录运行状态。日志保存在本机，不自动上传，也不包含麦克风音频。要停用日志，请重新运行安装器，取消勾选并完成安装。停用或卸载后已有日志会保留。
+
 ## 四、适配版本
 
-| 组件 | 3.0 适配范围 |
+| 组件 | 3.01 适配范围 |
 | --- | --- |
 | PICO Connect（PICO 互联） | **10.6.6** |
 | Streaming Service（串流服务） | **2.2.4.4** |
@@ -169,7 +179,7 @@
 <details>
 <summary>查看安装器、代理 DLL 和自动启动的实现</summary>
 
-- [安装器](setup/Installer.cpp)先校验本机文件，将原厂库备份为 `ps_common_orig.dll`，再部署同名代理库 `ps_common.dll`。3.0 安装包不包含 PICO 原厂 DLL。
+- [安装器](setup/Installer.cpp)先校验本机文件，将原厂库备份为 `ps_common_orig.dll`，再部署同名代理库 `ps_common.dll`。3.01 安装包不包含 PICO 原厂 DLL。
 - [串流组件](src/dllmain.cpp)保留 483 个导出项，按需处理编码配置。开启实验性解锁后，它会调整匹配版本服务进程中的运行时行为，磁盘上的 `ps_server.exe` 保持原样。
 - [插帧控制组件](config/adaptive_asw.cpp)通过 SteamVR 应用清单启动，借助当前用户的计划任务和本机文字识别操作 PICO 互联设置窗口。退出 SteamVR 后控制组件随之退出。
 - [麦克风守卫](src/mic_guard.cpp)在串流服务内运行，状态写入 `pico_micguard_status.txt`。状态按周期刷新，设备和计数变化可能稍后才显示。
@@ -184,10 +194,10 @@
 
 ## 八、安全说明
 
-安装器未做数字签名。请从[本项目发布页](https://github.com/qshsbbs/PicoStreamingEnhance/releases/tag/v3.0)下载，在下载目录打开 PowerShell，核对结果与发布页上的 SHA-256 是否一致。
+安装器未做数字签名。请从[本项目发布页](https://github.com/qshsbbs/PicoStreamingEnhance/releases/tag/v3.01)下载，在下载目录打开 PowerShell，核对结果与发布页上的 SHA-256 是否一致。
 
 ```powershell
-'PicoStreamingEnhance-Setup.exe' |
+'PicoStreamingEnhance-3.01-Setup.exe' |
   Get-FileHash -Algorithm SHA256
 ```
 
@@ -200,10 +210,11 @@ PicoStreamingEnhance 是独立开发的第三方工具，与 PICO 官方无关�
 ## 附录
 
 <details>
-<summary><strong>更新内容 · 从 PicoMicGuard 到 3.0</strong></summary>
+<summary><strong>更新内容 · 从 PicoMicGuard 到 3.01</strong></summary>
 
 | 版本 | 主要变化 |
 | --- | --- |
+| [3.01](CHANGELOG.md) | 新增可选桌面日志、问题标记和日志定位，修复管理员权限下日志无法写入或打开的问题 |
 | [3.0](https://github.com/qshsbbs/PicoStreamingEnhance/releases/tag/v3.0) | 更名 PicoStreamingEnhance，重做横向自适应面板和安装器，加入单实例提示，改用本机原厂库备份 |
 | 2.9 | 引入插帧时解除 45 帧限制的实验功能，后续加入按游戏帧率自动切换 |
 | 2.4–2.8 | 增加清理阈值和窗口缩放，统一面板与安装器的圆角外观 |
@@ -239,7 +250,7 @@ Enable=1
 FlushThresholdMs=0
 ```
 
-守卫默认匹配 `PicoStreamingMicrophone`。建议用面板调整插帧规则，便于同步更新 SteamVR 启动项。旧版 `EnableUnlock` 和 `TargetFps` 是兼容字段，3.0 面板使用 `ExperimentalDriverUnlock`。
+守卫默认匹配 `PicoStreamingMicrophone`。建议用面板调整插帧规则，便于同步更新 SteamVR 启动项。旧版 `EnableUnlock` 和 `TargetFps` 是兼容字段，3.01 面板使用 `ExperimentalDriverUnlock`。
 
 </details>
 
@@ -255,7 +266,7 @@ tests\verify.bat
 
 首次构建会从 NuGet 下载 `Microsoft.Web.WebView2 1.0.4370.26`，校验包及所需文件的 SHA-256。已有匹配的本地依赖时可离线构建。
 
-构建后，串流组件位于 `build`，设置面板位于 `config\build`，完整安装器 `PicoStreamingEnhance-Setup.exe` 位于 `setup\build`。
+构建后，串流组件位于 `build`，设置面板位于 `config\build`，完整安装器 `PicoStreamingEnhance-3.01-Setup.exe` 位于 `setup\build`。
 
 [验证脚本](tests/verify.bat)对比安装包内嵌文件和构建输入，并在独立目录测试备份、升级和恢复。缺少匹配原件时会跳过对应测试。单实例测试会短暂打开并自动关闭两个提示框。测试不会停止串流服务或覆盖实际安装。
 

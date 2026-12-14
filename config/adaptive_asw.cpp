@@ -30,6 +30,7 @@
 #include "sdk/openvr.h"
 #include "adaptive_asw.h"
 #include "../service_paths.h"
+#include "../diagnostics.h"
 #include <algorithm>
 #include <atomic>
 #include <filesystem>
@@ -53,11 +54,27 @@ struct Status {
     char text[200];
 };
 
-void Report(const char* text) {
+void Report(const char* text, bool frameSample=false, bool counting=false) {
     Status state{};
     state.updated=GetTickCount64();
     strncpy_s(state.text,text,_TRUNCATE);
-    RegSetKeyValueW(HKEY_CURRENT_USER,StatusKey,L"Status",REG_BINARY,&state,sizeof(state));
+    LONG result=RegSetKeyValueW(HKEY_CURRENT_USER,StatusKey,L"Status",REG_BINARY,&state,sizeof(state));
+    // 保持原有的逐秒面板刷新。日志在计时时逐秒采样，平稳时每 5 秒一次，静态提示每 30 秒一次。
+    // 仅记录本进程构造的状态，不读取外部消息或 OCR 文字。
+    if (!pse::Enabled()) return;
+    static Status previous{};
+    static bool wasSample=false,wasCounting=false;
+    static LONG lastResult=ERROR_SUCCESS;
+    bool transition=frameSample!=wasSample || counting!=wasCounting || result!=lastResult ||
+                    (!frameSample && strcmp(previous.text,state.text)!=0);
+    if (!transition && state.updated-previous.updated < (frameSample ? (counting?1000:5000) : 30000)) return;
+    wchar_t message[256]{};
+    if (MultiByteToWideChar(CP_UTF8,0,state.text,-1,message,_countof(message)))
+        pse::Log(L"asw",L"status write_error=%ld %s",result,message);
+    previous=state;
+    wasSample=frameSample;
+    wasCounting=counting;
+    lastResult=result;
 }
 
 std::wstring ImagePath(DWORD pid) {
@@ -458,15 +475,22 @@ int RunSession(HANDLE stop) {
     if(!ocr) ocr=Media::Ocr::OcrEngine::TryCreateFromUserProfileLanguages();
     auto changeAsw=[&](int expected) {
         int actual=GameAsw();
+        pse::Log(L"asw",L"switch.request current=%d expected=%d target=%d",actual,expected,1-expected);
         if(actual!=expected) return actual==1-expected;
         auto awaitChange=[&] {
             for(int n=0;GameAsw()==expected && n<55;n++) Sleep(100);
             return GameAsw()==1-expected;
         };
-        if(ClickSetting(ocr,expected) && awaitChange()) return true;
+        bool clicked=ClickSetting(ocr,expected);
+        bool confirmed=clicked && awaitChange();
+        pse::Log(L"asw",L"switch.direct clicked=%d confirmed=%d",clicked,confirmed);
+        if(confirmed) return true;
         actual=GameAsw();
         if(actual!=expected) return actual==1-expected;
-        return RequestPicoSwitch(expected) && awaitChange();
+        bool dispatched=RequestPicoSwitch(expected);
+        confirmed=dispatched && awaitChange();
+        pse::Log(L"asw",L"switch.relay dispatched=%d confirmed=%d",dispatched,confirmed);
+        return confirmed;
     };
 
     ULONGLONG since=0,cooldown=0,lastSample=0,retryPreparation=0;
@@ -537,7 +561,11 @@ int RunSession(HANDLE stop) {
         }
         bool sameRule=pid==scene && on==prior && previous.enabled && settings.enterFps==previous.enterFps &&
                       settings.exitFps==previous.exitFps && settings.holdSeconds==previous.holdSeconds;
-        if(!sameRule) since=0;
+        if(!sameRule) {
+            pse::Log(L"asw",L"rule.reset on=%d enter=%d exit=%d hold_s=%d scene_changed=%d",
+                on,settings.enterFps,settings.exitFps,settings.holdSeconds,pid!=scene);
+            since=0;
+        }
         scene=pid;prior=on;previous=settings;
         bool change=ShouldSwitchAsw(on!=0,fps,settings);
         if(!change) since=0;
@@ -552,8 +580,10 @@ int RunSession(HANDLE stop) {
             sprintf_s(message,"PICO 插帧%s · 游戏 %.1f FPS · %s %d FPS 时%s",
                       on?"开启":"关闭",fps,on?"高于":"低于",on?settings.exitFps:settings.enterFps,on?"关闭":"开启");
         }
-        Report(message);
+        Report(message,true,since!=0);
         if(!since || now<cooldown || now-since<1000ULL*settings.holdSeconds) continue;
+        pse::Log(L"asw",L"rule.trigger on=%d fps=%.2f elapsed_ms=%llu hold_s=%d",
+            on,fps,now-since,settings.holdSeconds);
         if(!changeAsw(on)) Report("未能确认 PICO 插帧切换，等待重试");
         else Report(on?"已关闭 PICO 插帧，游戏帧率取决于实际渲染性能":"已开启 PICO 原生插帧");
         since=lastSample=0;
@@ -625,7 +655,7 @@ bool ApplyAdaptiveAswRegistration(bool enabled) {
     } catch(...) { return false; }
 }
 
-bool RegisterAdaptiveAsw(bool enabled) {
+static bool RegisterAdaptiveAswImpl(bool enabled) {
     if(!enabled) {
         HANDLE stop=OpenEventW(EVENT_MODIFY_STATE,FALSE,StopEvent);
         if(stop){SetEvent(stop);CloseHandle(stop);}
@@ -655,6 +685,7 @@ bool RegisterAdaptiveAsw(bool enabled) {
         if(!queried) return false;
         if(!elevation.TokenIsElevated) return ApplyAdaptiveAswRegistration(enabled);
         bool relayReady=ConfigurePicoRelay(enabled,executable);
+        pse::Log(L"asw",L"registration.relay enable=%d ok=%d",enabled,relayReady);
 
         // SteamVR belongs to the interactive desktop user. Load its runtime there.
         DWORD shellPid=0;
@@ -684,13 +715,22 @@ bool RegisterAdaptiveAsw(bool enabled) {
         return exitCode==0 && relayReady;
     } catch(...) { return false; }
 }
+bool RegisterAdaptiveAsw(bool enabled) {
+    pse::Log(L"asw",L"registration.begin enable=%d",enabled);
+    bool ok=RegisterAdaptiveAswImpl(enabled);
+    pse::Log(L"asw",L"registration.done enable=%d ok=%d",enabled,ok);
+    return ok;
+}
 int RunAdaptiveAsw() {
+    pse::Log(L"asw",L"session.start");
     HANDLE exclusive=CreateMutexW(NULL,FALSE,L"Local\\PicoStreamingSet.AdaptiveASW");
-    if(!exclusive) return 1;
-    if(GetLastError()==ERROR_ALREADY_EXISTS){CloseHandle(exclusive);return 0;}
+    if(!exclusive) {pse::Log(L"asw",L"mutex.error code=%lu",GetLastError());return 1;}
+    if(GetLastError()==ERROR_ALREADY_EXISTS){CloseHandle(exclusive);pse::Log(L"asw",L"session.duplicate");return 0;}
     HANDLE stop=CreateEventW(NULL,TRUE,FALSE,StopEvent);
     int code=0;
-    if(stop && DriverUnlockEnabled()) try {
+    bool unlocked=DriverUnlockEnabled();
+    pse::Log(L"asw",L"session.init stop_event=%d unlocked=%d",stop!=nullptr,unlocked);
+    if(stop && unlocked) try {
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
         try { code=RunSession(stop); }
         catch(...) { Report("插帧控制暂停，请重新连接 PICO 和 SteamVR");code=1; }
@@ -698,18 +738,25 @@ int RunAdaptiveAsw() {
     } catch(...) { code=1; }
     if(stop) CloseHandle(stop);
     CloseHandle(exclusive);
+    pse::Log(L"asw",L"session.exit code=%d",code);
     return code;
 }
-int TogglePicoAsw(bool expected,bool nativeMode) {
+static int TogglePicoAswImpl(bool expected,bool nativeMode) {
     if(!nativeMode && !DriverUnlockEnabled()) return 1;
     try {
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
         auto ocr=Media::Ocr::OcrEngine::TryCreateFromLanguage(Globalization::Language(L"zh-CN"));
         if(!ocr) ocr=Media::Ocr::OcrEngine::TryCreateFromUserProfileLanguages();
         int current=GameAsw();
+        pse::Log(L"asw",L"toggle.read current=%d expected=%d native=%d",current,expected,nativeMode);
         if(nativeMode && current==0) return 0;
         bool clicked=current==int(expected) && ClickSetting(ocr,expected,nativeMode);
         if(clicked) for(int i=0;i<20 && GameAsw()==int(expected);i++) Sleep(100);
         return clicked && GameAsw()==int(!expected) ? 0 : 1;
     } catch(...) { return 1; }
+}
+int TogglePicoAsw(bool expected,bool nativeMode) {
+    int code=TogglePicoAswImpl(expected,nativeMode);
+    pse::Log(L"asw",L"toggle.done expected=%d native=%d code=%d",expected,nativeMode,code);
+    return code;
 }

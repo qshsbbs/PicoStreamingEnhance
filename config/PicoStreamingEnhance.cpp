@@ -18,6 +18,7 @@
 #include "../ui_window.h"
 #include "../single_instance.h"
 #include "../service_paths.h"
+#include "../diagnostics.h"
 #include "adaptive_asw.h"
 #include "sdk/WebView2.h"
 #pragma comment(lib, "crypt32.lib")
@@ -70,17 +71,21 @@ static int JInt(const std::string& j, const char* key) { return atoi(JStr(j, key
 static int ReadIniInt(const wchar_t* sec, const wchar_t* key, int def) {
     return (int)GetPrivateProfileIntW(sec, key, def, INI_PATH);
 }
-static void WriteIniInt(const wchar_t* sec, const wchar_t* key, int val) {
+static bool WriteIniInt(const wchar_t* sec, const wchar_t* key, int val) {
     wchar_t buf[32];
     _snwprintf_s(buf, _countof(buf), _TRUNCATE, L"%d", val);
-    WritePrivateProfileStringW(sec, key, buf, INI_PATH);
+    if (WritePrivateProfileStringW(sec, key, buf, INI_PATH)) return true;
+    pse::Log(L"panel", L"ini.write failed section=%s key=%s error=%lu",sec,key,GetLastError());
+    return false;
 }
 static void ReadIniStr(const wchar_t* sec, const wchar_t* key, const wchar_t* def,
                        wchar_t* out, int cap) {
     GetPrivateProfileStringW(sec, key, def, out, cap, INI_PATH);
 }
-static void WriteIniStr(const wchar_t* sec, const wchar_t* key, const wchar_t* val) {
-    WritePrivateProfileStringW(sec, key, val, INI_PATH);
+static bool WriteIniStr(const wchar_t* sec, const wchar_t* key, const wchar_t* val) {
+    if (WritePrivateProfileStringW(sec, key, val, INI_PATH)) return true;
+    pse::Log(L"panel", L"ini.write failed section=%s key=%s error=%lu",sec,key,GetLastError());
+    return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -184,9 +189,14 @@ static void PostJson(const std::string& json) {
     int n = MultiByteToWideChar(CP_UTF8, 0, json.c_str(), -1, NULL, 0);
     std::wstring w(n > 0 ? n - 1 : 0, L'\0');
     if (n > 1) MultiByteToWideChar(CP_UTF8, 0, json.c_str(), -1, &w[0], n);
-    g_webview->PostWebMessageAsJson(w.c_str());
+    HRESULT hr=g_webview->PostWebMessageAsJson(w.c_str());
+    if (FAILED(hr)) pse::Log(L"panel",L"webview.post failed hr=0x%08lX",hr);
 }
 static void Toast(const char* msg) {
+    // 这里只记录程序内置反馈，不记录 WebView 消息、设备名或配置原文。
+    wchar_t label[256]{};
+    if (pse::Enabled() && MultiByteToWideChar(CP_UTF8,0,msg,-1,label,_countof(label)))
+        pse::Log(L"panel",L"feedback=%s",label);
     PostJson(std::string("{\"type\":\"toast\",\"msg\":\"") + msg + "\"}");
 }
 
@@ -198,6 +208,7 @@ static void PushAswConfig(){
 static void ChangeAsw(const std::string& msg){
     auto saved=LoadAsw();
     AswSettings s={JInt(msg,"enabled")==1,JInt(msg,"enter"),JInt(msg,"exit"),JInt(msg,"hold")};
+    pse::Log(L"panel",L"asw.request enabled=%d enter=%d exit=%d hold_s=%d",s.enabled,s.enterFps,s.exitFps,s.holdSeconds);
     if(s.enabled && !DriverUnlockEnabled()){Toast("请先开启 45 帧解锁");PushAswConfig();return;}
     if(!s.enabled && !ValidAsw(s)){s=saved;s.enabled=false;}
     if(!ValidAsw(s)){Toast("请检查阈值：进入值应小于或等于退出值，稳定时间为 1–60 秒");PushAswConfig();return;}
@@ -207,10 +218,12 @@ static void ChangeAsw(const std::string& msg){
 
         Toast("无法保存自动插帧设置，请检查安装路径及写入权限");PushAswConfig();return;
     }
+    pse::Log(L"panel",L"asw.saved enabled=%d enter=%d exit=%d hold_s=%d",s.enabled,s.enterFps,s.exitFps,s.holdSeconds);
     if(!RegisterAdaptiveAsw(DriverUnlockEnabled())) Toast("设置已保存。SteamVR 自动启动注册失败，请启动 SteamVR 后重新开关此功能");
     PushAswConfig();
 }
 static void ChangeDriverUnlock(bool enabled) {
+    pse::Log(L"panel",L"driverUnlock.request enabled=%d",enabled);
     if(!enabled && !WritePrivateProfileStringW(L"AdaptiveASW",L"Enabled",L"0",INI_PATH)) {
         Toast("无法关闭自适应插帧");PushAswConfig();return;
     }
@@ -222,6 +235,7 @@ static void ChangeDriverUnlock(bool enabled) {
     PushAswConfig();
 }
 static void EnableNativeMode() {
+    pse::Log(L"panel",L"native.request");
     if(!WritePrivateProfileStringW(L"AdaptiveASW",L"Enabled",L"0",INI_PATH)) {
         Toast("无法关闭自动切换，请检查配置写入权限");return;
     }
@@ -243,7 +257,18 @@ static void EnableNativeMode() {
             CloseHandle(process.hThread);CloseHandle(process.hProcess);
         }
     }
+    pse::Log(L"panel",L"native.done asw_off_confirmed=%d",off);
     Toast(off?"原生模式：PICO 插帧已关闭":"自动切换已停止。请恢复 PICO 互联窗口，再试一次");
+}
+// 手动标记只读磁盘上的有效设置，不保存面板中的草稿，也不刷新输入框。
+static void LogSnapshot() {
+    auto s=LoadAsw();
+    pse::Log(L"panel",L"config ini_present=%d h264=%d h265=%d av1=%d cap=%d mic=%d threshold_ms=%d unlock=%d adaptive=%d enter=%d exit=%d hold_s=%d",
+        GetFileAttributesW(INI_PATH)!=INVALID_FILE_ATTRIBUTES,
+        ReadIniInt(L"Bitrate",L"H264_Mbps",0),ReadIniInt(L"Bitrate",L"H265_Mbps",250),
+        ReadIniInt(L"Bitrate",L"AV1_Mbps",250),ReadIniInt(L"Bitrate",L"MaxCap_Mbps",500),
+        ReadIniInt(L"MicGuard",L"Enable",1),ReadIniInt(L"MicGuard",L"FlushThresholdMs",0),
+        DriverUnlockEnabled(),s.enabled,s.enterFps,s.exitFps,s.holdSeconds);
 }
 static void PushConfig() {
     int h264 = ReadIniInt(L"Bitrate", L"H264_Mbps", 0);
@@ -261,9 +286,33 @@ static void PushConfig() {
     PostJson(json);
 }
 
-static void PushStatus() {
+static void PushStatus(bool force=false) {
+    static int diagnostics=-1;
+    int enabled=pse::Enabled();
+    if ((force || diagnostics!=enabled) && g_webview) {
+        diagnostics=enabled;
+        PostJson(enabled ? "{\"type\":\"diagnostics\",\"enabled\":true}" :
+                           "{\"type\":\"diagnostics\",\"enabled\":false}");
+        if (enabled) { LogSnapshot(); force=true; }
+    }
     PostJson(std::string("{\"type\":\"aswStatus\",\"text\":\"")+AdaptiveAswStatus()+"\"}");
     int procs = CountPsServer();
+    int mic = ReadIniInt(L"MicGuard", L"Enable", 1);
+    GuardStatus gs{};
+    bool guard=procs==1 && mic && ReadGuardStatus(&gs);
+    if (enabled) {
+        // 周期状态只记变化或心跳，避免 1.5 秒刷新过快挤掉问题发生前的记录。
+        static int lastProcs=-1,lastMic=-1,lastGuard=-1;
+        static ULONGLONG lastTick=0;
+        auto now=GetTickCount64();
+        int state=!guard ? 0 : !wcscmp(gs.state,L"ok") ? 1 : !wcscmp(gs.state,L"no_device") ? 2 : 3;
+        if (force || procs!=lastProcs || mic!=lastMic || state!=lastGuard || now-lastTick>=30000) {
+            const wchar_t* states[]={L"unavailable",L"ok",L"no_device",L"error"};
+            pse::Log(L"panel",L"status ps_server=%d mic=%d guard=%s uptime_s=%llu audio_ms=%llu bursts=%u max_ms=%u opens=%u",
+                procs,mic,states[state],gs.uptime_s,gs.audio_ms,gs.bursts,gs.max_burst_ms,gs.opens);
+            lastProcs=procs; lastMic=mic; lastGuard=state; lastTick=now;
+        }
+    }
     char json[2048];
     sprintf_s(json, "{\"type\":\"service\",\"count\":%d}", procs);
     PostJson(json);
@@ -274,7 +323,6 @@ static void PushStatus() {
         PostJson(json);
         return;
     }
-    int mic = ReadIniInt(L"MicGuard", L"Enable", 1);
     if (!mic) {
         PostJson("{\"type\":\"status\",\"state\":\"off\",\"text\":\"守卫已关闭。打开开关并保存后生效。\"}");
         return;
@@ -283,8 +331,7 @@ static void PushStatus() {
         PostJson("{\"type\":\"status\",\"state\":\"none\",\"text\":\"等待串流服务启动\"}");
         return;
     }
-    GuardStatus gs;
-    if (!ReadGuardStatus(&gs)) {
+    if (!guard) {
         PostJson("{\"type\":\"status\",\"state\":\"none\",\"text\":\"守卫尚未运行，请确认已安装新版 ps_common.dll 并重启服务\"}");
         return;
     }
@@ -307,27 +354,31 @@ static void PushStatus() {
 static bool SaveFromMsg(const std::string& s, bool restart) {
     int h264 = JInt(s, "h264"), h265 = JInt(s, "h265"), av1 = JInt(s, "av1"), cap = JInt(s, "cap");
     int mic  = JInt(s, "mic");
+    pse::Log(L"panel",L"save.request restart=%d h264=%d h265=%d av1=%d cap=%d mic=%d threshold_ms=%d",
+        restart,h264,h265,av1,cap,mic,JInt(s,"threshold"));
     std::string dev = JStr(s, "dev");
     if (dev.empty()) dev = "PicoStreamingMicrophone";
     if (h264 < 0 || h265 < 0 || av1 < 0 || cap < 0) { Toast("码率不能为负数"); return false; }
     if (cap > 0 && (h264 > cap || h265 > cap || av1 > cap)) { Toast("单个编码器码率不能超过总上限"); return false; }
 
-    WriteIniInt(L"Bitrate", L"EnableOverride", 1);
-    WriteIniInt(L"Bitrate", L"H264_Mbps", h264);
-    WriteIniInt(L"Bitrate", L"H265_Mbps", h265);
-    WriteIniInt(L"Bitrate", L"AV1_Mbps", av1);
-    WriteIniInt(L"Bitrate", L"MaxCap_Mbps", cap);
-    WriteIniInt(L"Bitrate", L"LogLevel", 1);
-    WriteIniInt(L"MicGuard", L"Enable", mic);
+    bool saved=WriteIniInt(L"Bitrate", L"EnableOverride", 1);
+    saved &= WriteIniInt(L"Bitrate", L"H264_Mbps", h264);
+    saved &= WriteIniInt(L"Bitrate", L"H265_Mbps", h265);
+    saved &= WriteIniInt(L"Bitrate", L"AV1_Mbps", av1);
+    saved &= WriteIniInt(L"Bitrate", L"MaxCap_Mbps", cap);
+    saved &= WriteIniInt(L"Bitrate", L"LogLevel", 1);
+    saved &= WriteIniInt(L"MicGuard", L"Enable", mic);
     int threshold = JInt(s, "threshold");
     if (threshold < 0) threshold = 0;
     if (threshold > 1000) threshold = 1000;
-    WriteIniInt(L"MicGuard", L"FlushThresholdMs", threshold);
-    WriteIniInt(L"Fps", L"EnableUnlock", 0);
+    saved &= WriteIniInt(L"MicGuard", L"FlushThresholdMs", threshold);
+    saved &= WriteIniInt(L"Fps", L"EnableUnlock", 0);
     int n = MultiByteToWideChar(CP_UTF8, 0, dev.c_str(), -1, NULL, 0);
     std::wstring wdev(n > 0 ? n - 1 : 0, L'\0');
     if (n > 1) MultiByteToWideChar(CP_UTF8, 0, dev.c_str(), -1, &wdev[0], n);
-    WriteIniStr(L"MicGuard", L"DeviceMatch", wdev.c_str());
+    saved &= WriteIniStr(L"MicGuard", L"DeviceMatch", wdev.c_str());
+    if (!saved) { Toast("部分配置未写入，请检查安装路径和写入权限后重新保存"); return false; }
+    pse::Log(L"panel", L"save.done");
 
     if (!restart) { Toast(av1 > 400 ? "已保存（AV1 超过 400，可能卡顿）" : "已保存（重新串流后生效）"); PushStatus(); return true; }
 
@@ -336,18 +387,22 @@ static bool SaveFromMsg(const std::string& s, bool restart) {
     SC_HANDLE svc = OpenServiceW(scm, SVC_NAME, SERVICE_STOP | SERVICE_START | SERVICE_QUERY_STATUS);
     if (!svc) { Toast("未找到 ps_service"); CloseServiceHandle(scm); return false; }
     SERVICE_STATUS st;
-    ControlService(svc, SERVICE_CONTROL_STOP, &st);
+    BOOL stopped=ControlService(svc, SERVICE_CONTROL_STOP, &st);
+    pse::Log(L"panel",L"service.stop requested=%d error=%lu",stopped,stopped?0UL:GetLastError());
     for (int i = 0; i < 30; i++) {
         if (!QueryServiceStatus(svc, &st)) break;
         if (st.dwCurrentState == SERVICE_STOPPED) break;
         Sleep(500);
     }
-    KillPsServer();
+    int killed=KillPsServer();
+    pse::Log(L"panel",L"service.cleanup terminated=%d",killed);
     Sleep(300);
-    StartServiceW(svc, 0, NULL);
+    BOOL started=StartServiceW(svc, 0, NULL);
+    pse::Log(L"panel",L"service.start requested=%d error=%lu",started,started?0UL:GetLastError());
     for (int i = 0; i < 24; i++) { Sleep(500); if (CountPsServer() > 0) break; }
     Sleep(1200);
     int now = CountPsServer();
+    pse::Log(L"panel",L"service.restart ps_server=%d",now);
     if (now == 1) Toast("已重启服务，配置生效");
     else if (now == 0) Toast("服务已启动，但未见 ps_server");
     else Toast("仍有多个 ps_server，请再试一次");
@@ -381,12 +436,37 @@ public:
         std::string s = W2U(raw);
         CoTaskMemFree(raw);
         std::string cmd = JStr(s, "cmd");
-        if (cmd == "ready") { PushConfig(); PushStatus(); PushWindowState(); }
+        if (cmd == "ready") {
+            pse::Log(L"panel",L"webview.ready");
+            PushConfig(); PushStatus(true); PushWindowState();
+        }
+        else if (cmd=="markIssue" || cmd=="showLog") {
+            if (!pse::Enabled()) Toast("请先在安装器中勾选安装调试版本");
+            else if (cmd=="markIssue") {
+                if (pse::Log(L"panel",L"=== USER_MARK 标记问题时刻 ===")) {
+                    PushStatus(true);
+                    Toast("已标记问题时刻，并记录当前配置和运行状态");
+                } else Toast("无法写入桌面日志，请检查文件占用或写入权限");
+            } else {
+                switch(pse::ShowLog()) {
+                    case pse::LogView::Ok: break;
+                    case pse::LogView::Disabled: Toast("请在安装器中启用调试版本"); break;
+                    case pse::LogView::Desktop: Toast("无法读取当前登录用户的桌面，请检查资源管理器是否运行"); break;
+                    case pse::LogView::Missing: Toast("创建桌面日志失败，请检查桌面写入权限"); break;
+                    case pse::LogView::ReadOnly: Toast("已定位文件，但无法写入。请检查文件占用或同名文件"); break;
+                    case pse::LogView::Access: Toast("无法访问日志，请检查桌面的同名文件、文件夹或链接"); break;
+                    case pse::LogView::Explorer: Toast("资源管理器未能打开，请在桌面查看 PicoStreamingEnhance.log"); break;
+                }
+            }
+            PostJson("{\"type\":\"operationFinished\"}");
+        }
         else if (cmd == "adaptiveAsw" || cmd == "driverUnlock" || cmd == "nativeAsw" || cmd == "save" || cmd == "restart") {
+            ULONGLONG begin=GetTickCount64();
             if (cmd == "adaptiveAsw") ChangeAsw(s);
             else if(cmd == "driverUnlock") ChangeDriverUnlock(JInt(s,"enabled")==1);
             else if(cmd == "nativeAsw") EnableNativeMode();
             else SaveFromMsg(s, cmd == "restart");
+            pse::Log(L"panel",L"operation.finished elapsed_ms=%llu",GetTickCount64()-begin);
             PostJson("{\"type\":\"operationFinished\"}");
         }
         else if (cmd == "drag") {
@@ -406,8 +486,8 @@ public:
             ReleaseCapture();
             SendMessageW(g_hwnd, WM_NCLBUTTONDOWN, ht, 0);
         }
-        else if (cmd == "minimize") ShowWindow(g_hwnd, SW_MINIMIZE);
-        else if (cmd == "maximize") ShowWindow(g_hwnd, IsZoomed(g_hwnd) ? SW_RESTORE : SW_MAXIMIZE);
+        else if (cmd == "minimize") { pse::Log(L"panel",L"window.minimize"); ShowWindow(g_hwnd, SW_MINIMIZE); }
+        else if (cmd == "maximize") { pse::Log(L"panel",L"window.maximize new=%d",!IsZoomed(g_hwnd)); ShowWindow(g_hwnd, IsZoomed(g_hwnd) ? SW_RESTORE : SW_MAXIMIZE); }
         else if (cmd == "close") DestroyWindow(g_hwnd);
         return S_OK;
     }
@@ -415,7 +495,7 @@ public:
 
 static void LoadHtml() {
     HRSRC h = FindResourceW(NULL, MAKEINTRESOURCEW(200), MAKEINTRESOURCEW(10));
-    if (!h) { g_html = L"<h1 style='font-family:sans-serif'>HTML resource missing</h1>"; return; }
+    if (!h) { pse::Log(L"panel",L"html.resource missing"); g_html = L"<h1 style='font-family:sans-serif'>HTML resource missing</h1>"; return; }
     DWORD sz = SizeofResource(NULL, h);
     const char* p = (const char*)LockResource(LoadResource(NULL, h));
     int n = MultiByteToWideChar(CP_UTF8, 0, p, sz, NULL, 0);
@@ -441,6 +521,7 @@ static void LoadHtml() {
 }
 
 static HRESULT OnControllerCreated(HRESULT hr, ICoreWebView2Controller* ctrl) {
+    pse::Log(L"panel",L"webview.controller hr=0x%08lX present=%d",hr,ctrl!=nullptr);
     if (FAILED(hr) || !ctrl) return hr;
     g_ctrl = ctrl;
     g_ctrl->get_CoreWebView2(&g_webview);
@@ -465,11 +546,13 @@ static HRESULT OnControllerCreated(HRESULT hr, ICoreWebView2Controller* ctrl) {
     g_webview->add_WebMessageReceived(new MsgHandler(), &tok);
 
     LoadHtml();
-    g_webview->NavigateToString(g_html.c_str());
+    HRESULT result=g_webview->NavigateToString(g_html.c_str());
+    if (FAILED(result)) pse::Log(L"panel",L"webview.navigate failed hr=0x%08lX",result);
     return S_OK;
 }
 
 static HRESULT OnEnvCreated(HRESULT hr, ICoreWebView2Environment* env) {
+    pse::Log(L"panel",L"webview.environment hr=0x%08lX present=%d",hr,env!=nullptr);
     if (FAILED(hr) || !env) {
         MessageBoxW(g_hwnd, L"WebView2 初始化失败。\n请确认已安装 Microsoft Edge WebView2 Runtime。",
                     L"PicoStreamingEnhance", MB_ICONERROR);
@@ -527,7 +610,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         break;
     case WM_DESTROY:
-
+        pse::Log(L"panel",L"window.destroy");
         KillTimer(hwnd, 1);
         if (g_ctrl) g_ctrl->Close();
         PostQuitMessage(0);
@@ -544,6 +627,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR args, int) {
         auto p = (PFN_SetCtx)GetProcAddress(u32, "SetProcessDpiAwarenessContext");
         if (p) p((HANDLE)-4);
     }
+    pse::Log(L"panel",L"process.start helper=%d",args && *args!=0);
     if (!wcscmp(args,L"--adaptive-asw")) return RunAdaptiveAsw();
     if (!wcscmp(args,L"--native-asw")) return TogglePicoAsw(true,true);
     constexpr wchar_t togglePrefix[]=L"--toggle-adaptive-asw";
@@ -558,10 +642,11 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR args, int) {
     bool removeAsw=!wcscmp(args,L"--remove-adaptive-asw-registration");
     if(registerAsw || unregisterAsw || applyAsw || removeAsw) {
         HRESULT apartment=CoInitializeEx(NULL,COINIT_APARTMENTTHREADED);
-        if(FAILED(apartment)) return 1;
+        if(FAILED(apartment)) {pse::Log(L"asw",L"register.com failed hr=0x%08lX",apartment);return 1;}
         bool ok=applyAsw || removeAsw ? ApplyAdaptiveAswRegistration(applyAsw) :
                 RegisterAdaptiveAsw(registerAsw && DriverUnlockEnabled());
         CoUninitialize();
+        pse::Log(L"asw",L"register.helper apply=%d enable=%d ok=%d",applyAsw||removeAsw,applyAsw||registerAsw,ok);
         return ok ? 0 : 1;
     }
     HANDLE token=NULL;
@@ -573,15 +658,18 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR args, int) {
     }
     if(!elevation.TokenIsElevated) {
         if(SingleInstance::AlreadyRunning(SingleInstance::Panel)) {
+            pse::Log(L"panel",L"instance.already_running");
             SingleInstance::Notify(SingleInstance::Panel);
             return 0;
         }
         wchar_t self[32768];
         GetModuleFileNameW(NULL,self,_countof(self));
-        return (INT_PTR)ShellExecuteW(NULL,L"runas",self,NULL,NULL,SW_SHOWNORMAL)>32 ? 0 : 1;
+        bool launched=(INT_PTR)ShellExecuteW(NULL,L"runas",self,NULL,NULL,SW_SHOWNORMAL)>32;
+        pse::Log(L"panel",L"elevation launched=%d error=%lu",launched,launched?0UL:GetLastError());
+        return launched ? 0 : 1;
     }
     SingleInstance::Guard panelInstance;
-    if(!panelInstance.Start(SingleInstance::Panel)) return 0;
+    if(!panelInstance.Start(SingleInstance::Panel)) {pse::Log(L"panel",L"instance.unavailable");return 0;}
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
 
     {
@@ -608,11 +696,11 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR args, int) {
 
     RECT work = UiWindow::LaunchArea();
     g_hwnd = CreateWindowExW(0, wc.lpszClassName,
-        L"PICO 串流设置 · PicoStreamingEnhance 3.0",
+        L"PICO 串流设置 · PicoStreamingEnhance 3.01",
         WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX,
         work.left, work.top, 1, 1,
         NULL, NULL, hInst, NULL);
-    if (!g_hwnd) return 1;
+    if (!g_hwnd) {pse::Log(L"panel",L"window.create failed error=%lu",GetLastError());return 1;}
 
     UiWindow::Center(g_hwnd, work, 1140, 638);
     // 圆角由窗口裁切，避免系统再套一层边框。
@@ -622,12 +710,13 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR args, int) {
     ShowWindow(g_hwnd, SW_SHOW);
     UpdateWindow(g_hwnd);
 
-    CreateCoreWebView2EnvironmentWithOptions(NULL, g_userData, NULL,
+    HRESULT webHr=CreateCoreWebView2EnvironmentWithOptions(NULL, g_userData, NULL,
         Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
             [](HRESULT hr, ICoreWebView2Environment* env) -> HRESULT {
                 return OnEnvCreated(hr, env);
             }).Get());
 
+    if (FAILED(webHr)) OnEnvCreated(webHr,nullptr);
     if(DriverUnlockEnabled()) RegisterAdaptiveAsw(true);
     SetTimer(g_hwnd, 1, 1500, NULL);
 
@@ -637,5 +726,6 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR args, int) {
         DispatchMessageW(&msg);
     }
     CoUninitialize();
+    pse::Log(L"panel",L"process.exit code=%d",(int)msg.wParam);
     return (int)msg.wParam;
 }

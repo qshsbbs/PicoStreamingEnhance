@@ -1,8 +1,9 @@
 // ============================================================================
-//  PICO 串流修复 安装程序 (PicoStreamingEnhance-Setup.exe)
+//  PICO 串流修复 安装程序 (PicoStreamingEnhance-3.01-Setup.exe)
 //  - 自动检测 PICO 后端路径
 //  - 自定义安装路径
 //  - 可选桌面快捷方式
+//  - 可选调试日志，安装与运行共用一个桌面文件
 //  - 一键安装 / 卸载
 //  需要管理员权限（部署 DLL 到 Program Files + 停/启服务）
 // ============================================================================
@@ -18,6 +19,7 @@
 #include "../ui_theme.h"
 #include "../single_instance.h"
 #include "../service_paths.h"
+#include "../diagnostics.h"
 #include "package_files.h"
 #include <shlwapi.h>
 #include <windowsx.h>
@@ -40,15 +42,16 @@
 #define IDC_CLOSE         209
 #define IDC_MINIMIZE      210
 #define IDC_MAXIMIZE      211
+#define IDC_DEBUG_LOG     212
 
-static HWND g_hPicoPath, g_hInstallPath, g_hDesktop, g_hStatus;
+static HWND g_hPicoPath, g_hInstallPath, g_hDesktop, g_hDebug, g_hStatus;
 static Theme g_theme;
 static HWND progressBar;
 static bool busy;
 struct Operation {
     HWND owner;
     wchar_t pico[MAX_PATH], directory[MAX_PATH], executable[MAX_PATH];
-    bool uninstall, desktop, registrationWarning;
+    bool uninstall, desktop, debug, registrationWarning;
 };
 static Operation operation;
 static constexpr UINT OperationFinished = WM_APP + 1;
@@ -56,7 +59,31 @@ static constexpr UINT OperationFinished = WM_APP + 1;
 static const wchar_t* SVC_NAME = L"ps_service";
 
 // ---- 状态栏 ----
-static void SetStatus(const wchar_t* msg) { SetWindowTextW(g_hStatus, msg); }
+// 安装器进程内可预览日志开关。持久设置只随安装或卸载一起提交。
+static bool installedDebug, traceEnabled, logWarning;
+static void SelectTrace(bool enabled) {
+    traceEnabled = enabled;
+    logWarning = false;
+    pse::Force(enabled);
+}
+
+template<typename... Args> static void Trace(const wchar_t* format, Args... args) {
+    if (traceEnabled && !pse::Log(L"Setup", format, args...)) logWarning = true;
+}
+
+static void SetStatus(const wchar_t* msg) {
+    // 此处只接收向导内置提示，不传入用户选择的路径或系统错误全文。
+    Trace(L"status=%s", msg);
+    SetWindowTextW(g_hStatus, msg);
+}
+
+static bool SaveDebug(bool enabled) {
+    if (installedDebug == enabled) return true;
+    const bool ok = pse::SetEnabled(enabled);
+    Trace(L"SetEnabled enabled=%d ok=%d", int(enabled), int(ok));
+    if (ok) installedDebug = enabled;
+    return ok;
+}
 
 static void Step(int number, const wchar_t* label) {
     wchar_t line[256];
@@ -145,6 +172,7 @@ static BOOL StopService() {
     }
     // 若仍有残留（孤儿进程），强制终止
     if (IsProcessRunning(L"ps_server.exe")) {
+        Trace(L"StopService: server still running after wait, requesting termination");
         KillProcess(L"ps_server.exe");
         Sleep(1500);
     }
@@ -163,6 +191,7 @@ static BOOL StartService() {
         Sleep(200);
     }
     running = running && status.dwCurrentState == SERVICE_RUNNING;
+    Trace(L"StartService state=%lu exit=%lu running=%d", status.dwCurrentState, status.dwWin32ExitCode, int(running));
     CloseServiceHandle(svc);
     CloseServiceHandle(scm);
     return running;
@@ -181,10 +210,13 @@ static void CreateDesktopShortcut(const wchar_t* targetExe, const wchar_t* workD
         IPersistFile* ppf = NULL;
         if (SUCCEEDED(psl->QueryInterface(IID_IPersistFile, (void**)&ppf))) {
             wchar_t desktop[MAX_PATH];
-            SHGetFolderPathW(NULL, CSIDL_DESKTOPDIRECTORY, NULL, 0, desktop);
-            wchar_t lnk[MAX_PATH];
-            _snwprintf_s(lnk, _countof(lnk), _TRUNCATE, L"%s\\PicoStreamingEnhance.lnk", desktop);
-            ppf->Save(lnk, TRUE);
+            HRESULT hr=SHGetFolderPathW(NULL, CSIDL_DESKTOPDIRECTORY, NULL, 0, desktop);
+            if (hr==S_OK) {
+                wchar_t lnk[MAX_PATH];
+                _snwprintf_s(lnk, _countof(lnk), _TRUNCATE, L"%s\\PicoStreamingEnhance.lnk", desktop);
+                hr=ppf->Save(lnk, TRUE);
+            }
+            Trace(L"shortcut save hr=0x%08lX", static_cast<unsigned long>(hr));
             ppf->Release();
         }
         psl->Release();
@@ -194,10 +226,13 @@ static void CreateDesktopShortcut(const wchar_t* targetExe, const wchar_t* workD
 
 static void RemoveDesktopShortcut() {
     wchar_t desktop[MAX_PATH];
-    SHGetFolderPathW(NULL, CSIDL_DESKTOPDIRECTORY, NULL, 0, desktop);
+    if (SHGetFolderPathW(NULL, CSIDL_DESKTOPDIRECTORY, NULL, 0, desktop)!=S_OK) {
+        Trace(L"shortcut: desktop unavailable");
+        return;
+    }
     wchar_t lnk[MAX_PATH];
     _snwprintf_s(lnk, _countof(lnk), _TRUNCATE, L"%s\\PicoStreamingEnhance.lnk", desktop);
-    DeleteFileW(lnk);
+    Trace(L"shortcut remove error=%lu", DeleteFileW(lnk) ? ERROR_SUCCESS : GetLastError());
 }
 
 // ---- 读输入框 ----
@@ -301,20 +336,34 @@ static bool DoInstall() {
         return false;
     }
 
-    if (!PackageFiles::WriteResource(IDR_PROXY, proxyDll)) {
+    // 在新组件加载之前保存开关。替换失败时先还原旧开关，再启动原服务。
+    const bool previousDebug = installedDebug;
+    if (!SaveDebug(operation.debug)) {
         StartService();
-        SetStatus(L"无法更新串流组件，原文件已保留。请关闭占用程序后重试。");
+        SetStatus(L"调试开关保存失败，未替换串流组件。请检查安装权限。");
+        return false;
+    }
+    Trace(L"WriteResource proxy begin");
+    if (!PackageFiles::WriteResource(IDR_PROXY, proxyDll)) {
+        const bool reverted = SaveDebug(previousDebug);
+        StartService();
+        SetStatus(reverted ? L"无法更新串流组件，原文件已保留。请关闭占用程序后重试。" :
+                  L"组件更新失败，调试开关未能还原。请检查安装权限并重试。");
         return false;
     }
     // 6. 桌面快捷方式
     Step(6, desktop ? L"创建桌面快捷方式…" : L"按你的选择跳过桌面快捷方式。");
     if (desktop) CreateDesktopShortcut(cfgExe, installPath);
     operation.registrationWarning=!UpdateAdaptiveRegistration(cfgExe,true);
+    Trace(L"adaptive register ok=%d", int(!operation.registrationWarning));
 
     Step(7, L"正在启动服务，等它报到…");
     if (!StartService()) {
+        const bool reverted = SaveDebug(previousDebug);
         bool recovered=PackageFiles::Restore(origDll,proxyDll) && StartService();
-        SetStatus(recovered ? L"启动失败，已恢复原版串流服务。请检查版本。" :
+        Trace(L"rollback debug=%d service=%d", int(reverted), int(recovered));
+        SetStatus(!reverted ? L"启动失败，调试开关未能还原。请检查安装权限并重试。" :
+                  recovered ? L"启动失败，已恢复原版串流服务。请检查版本。" :
                   L"服务未能启动，请检查服务和本机原始备份。");
         return false;
     }
@@ -352,6 +401,7 @@ static bool DoUninstall() {
     _snwprintf_s(cfgExe, _countof(cfgExe), _TRUNCATE, L"%s\\PicoStreamingEnhance.exe", installPath);
     Step(3, L"移除设置面板…");
     operation.registrationWarning=!UpdateAdaptiveRegistration(cfgExe,false);
+    Trace(L"adaptive unregister ok=%d", int(!operation.registrationWarning));
     bool removed=false;
     for(int attempt=0;attempt<20 && !removed;++attempt) {
         removed=DeleteFileW(cfgExe) || GetLastError()==ERROR_FILE_NOT_FOUND || GetLastError()==ERROR_PATH_NOT_FOUND;
@@ -364,12 +414,17 @@ static bool DoUninstall() {
     RemoveDesktopShortcut();
 
     Step(5, L"重新启动串流服务…");
+    const bool cleared = SaveDebug(false);
     if (!StartService()) { SetStatus(L"原始组件已恢复，但服务未能启动。请检查 Windows 服务。"); return false; }
+    if (!cleared) { SetStatus(L"已恢复原始组件，但调试开关未清除。请检查权限并重试。"); return false; }
     return true;
 }
 
 static DWORD WINAPI RunOperation(void*) {
+    Trace(L"operation begin uninstall=%d shortcut=%d debug=%d", int(operation.uninstall),
+          int(operation.desktop), int(operation.debug));
     bool success = operation.uninstall ? DoUninstall() : DoInstall();
+    Trace(L"operation end ok=%d", int(success));
     PostMessageW(operation.owner, OperationFinished, success, 0);
     return 0;
 }
@@ -377,7 +432,7 @@ static DWORD WINAPI RunOperation(void*) {
 static void SetBusy(HWND hwnd, bool value) {
     busy = value;
     for (int id : {IDC_INSTALL, IDC_UNINSTALL, IDC_BROWSE_PICO, IDC_BROWSE_INST,
-                   IDC_INSTALL_PATH, IDC_PICO_PATH, IDC_DESKTOP, IDC_CLOSE}) {
+                   IDC_INSTALL_PATH, IDC_PICO_PATH, IDC_DESKTOP, IDC_DEBUG_LOG, IDC_CLOSE}) {
         EnableWindow(GetDlgItem(hwnd, id), !value);
     }
 }
@@ -392,6 +447,7 @@ static void BeginOperation(HWND hwnd, bool uninstall) {
     operation.owner = hwnd;
     operation.uninstall = uninstall;
     operation.desktop = SendMessageW(g_hDesktop, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    operation.debug = SendMessageW(g_hDebug, BM_GETCHECK, 0, 0) == BST_CHECKED;
     GetEditText(g_hPicoPath, operation.pico, MAX_PATH);
     GetEditText(g_hInstallPath, operation.directory, MAX_PATH);
     SetBusy(hwnd, true);
@@ -416,6 +472,7 @@ static void BrowseDir(HWND hwnd, HWND edit) {
         wchar_t path[MAX_PATH];
         SHGetPathFromIDListW(pidl, path);
         SetWindowTextW(edit, path);
+        Trace(L"browse target=%s", edit == g_hPicoPath ? L"service" : L"panel");
         CoTaskMemFree(pidl);
     }
 }
@@ -481,7 +538,7 @@ static void LoadBanner() {
 
 // 仅在 DPI 或布局档位变化时更新字体。所有矩形均按当前显示器的逻辑尺寸换算。
 struct Layout {
-    RECT hero,paths,features,fields[2];
+    RECT hero,paths,features,fields[2],debugHint;
     int header, pad, labelHeight, sectionTop, titleHeight;
     bool wide, condensed;
 };
@@ -516,9 +573,25 @@ static void CreateControls(HWND hwnd) {
     MakeButton(hwnd,IDC_BROWSE_PICO,L"浏览");
     g_hInstallPath = edit(IDC_INSTALL_PATH);
     MakeButton(hwnd,IDC_BROWSE_INST,L"浏览");
-    g_hDesktop = CreateWindowW(L"BUTTON",L"在桌面创建快捷方式",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_AUTOCHECKBOX,
+    g_hDesktop = CreateWindowW(L"BUTTON",L"创建桌面快捷方式",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_AUTOCHECKBOX,
         0,0,0,0,hwnd,(HMENU)IDC_DESKTOP,nullptr,nullptr);
     SendMessageW(g_hDesktop,BM_SETCHECK,BST_CHECKED,0);
+    g_hDebug = CreateWindowW(L"BUTTON",L"安装调试版本",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_AUTOCHECKBOX,
+        0,0,0,0,hwnd,(HMENU)IDC_DEBUG_LOG,nullptr,nullptr);
+    SendMessageW(g_hDebug,BM_SETCHECK,installedDebug ? BST_CHECKED : BST_UNCHECKED,0);
+    HWND hint = CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_ALWAYSTIP|TTS_NOPREFIX,
+        CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,hwnd,nullptr,nullptr,nullptr);
+    if (hint) {
+        TOOLINFOW ti{sizeof(ti)};
+        ti.uFlags=TTF_IDISHWND|TTF_SUBCLASS;
+        ti.hwnd=hwnd;
+        ti.uId=reinterpret_cast<UINT_PTR>(g_hDebug);
+        static wchar_t help[] = L"勾选后，安装器开始记录操作。安装成功后继续记录运行状态、执行步骤和时间戳。\r\n"
+                               L"桌面 PicoStreamingEnhance.log 最多 512 KiB，写满后清理最早记录。不会自动上传。";
+        ti.lpszText=help;
+        SendMessageW(hint,TTM_SETMAXTIPWIDTH,0,UiWindow::Pixels(340,GetDpiForWindow(hwnd)));
+        SendMessageW(hint,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&ti));
+    }
     MakeButton(hwnd,IDC_UNINSTALL,L"卸载");
     MakeButton(hwnd,IDC_INSTALL,L"安装");
     MakeButton(hwnd,IDC_MINIMIZE,L"最小化");
@@ -587,7 +660,10 @@ static void Arrange(HWND hwnd) {
         Place(GetDlgItem(hwnd,i ? IDC_BROWSE_INST : IDC_BROWSE_PICO),Box(right-browse,r.top,browse,fieldH));
         y += fieldH+labelH+space;
     }
-    Place(g_hDesktop,Box(inset+pad,y,Px(215),checkH));
+    const int debugX = inset+pad+Px(154), hintX = debugX+Px(118);
+    Place(g_hDesktop,Box(inset+pad,y,Px(150),checkH));
+    Place(g_hDebug,Box(debugX,y,Px(116),checkH));
+    l.debugHint = Box(hintX,y,l.paths.right-pad-hintX,checkH);
 
     const int bw = Px(compactMode ? 78 : 112), bh = Px(compactMode ? 36 : 42);
     const int footerBottom = top+height+footer;
@@ -683,10 +759,13 @@ static void PaintInstaller(HWND hwnd, HDC dc, RECT client) {
     const int brandX = Px(compact ? 14 : 24)+iconSize+Px(10);
     SIZE brandSize{};
     auto old = SelectObject(dc,g_theme.brand);
-    constexpr wchar_t brand[] = L"PicoStreamingEnhance 3.0";
+    constexpr wchar_t brand[] = L"PicoStreamingEnhance 3.01";
     GetTextExtentPoint32W(dc,brand,_countof(brand)-1,&brandSize);
     SelectObject(dc,old);
-    Caption(dc,brand,Box(brandX,0,brandSize.cx+Px(4),l.header),g_theme.brand,kText);
+    Caption(dc,brand,Box(brandX,0,(std::min)(int(brandSize.cx)+Px(4),int(client.right)-brandX-Px(124)),l.header),g_theme.brand,kText);
+    if (l.debugHint.right>l.debugHint.left)
+        Caption(dc,l.debugHint.right-l.debugHint.left>=Px(110) ? L"桌面日志 · 512 KiB" : L"桌面日志",
+                l.debugHint,g_theme.note,kMuted);
     int divider = brandX+brandSize.cx+Px(13);
     if (divider+Px(90)<client.right-Px(126)) {
         RECT line = Box(divider,(l.header-Px(18))/2,1,Px(18));
@@ -804,6 +883,13 @@ static INT_PTR CALLBACK CompletionProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
         if (operation.registrationWarning)
             SetDlgItemTextW(dlg,703,uninstall ? L"已恢复原版。请在 SteamVR 中检查自动启动项。" :
                 L"已安装。自动启动注册未确认，请在启动 SteamVR 后重新打开面板。");
+        else if (traceEnabled)
+            SetDlgItemTextW(dlg,703,uninstall ? L"已恢复原始串流组件。桌面日志已保留，可自行删除。" :
+                L"桌面日志已开启，最多保留 512 KiB。\r\n保存后即可关闭面板，无需后台常驻。");
+        if (logWarning)
+            SetDlgItemTextW(dlg,703,operation.registrationWarning ?
+                L"部分日志写入失败，请检查桌面权限。\r\n请同时检查 SteamVR 自动启动项。" :
+                L"部分日志写入失败，请检查桌面写入权限和文件占用情况。");
         ArrangeCompletion(dlg,uninstall);
         SetFocus(GetDlgItem(dlg,uninstall ? IDOK : IDYES));
         return FALSE;
@@ -832,9 +918,11 @@ static INT_PTR CALLBACK CompletionProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
             PROCESS_INFORMATION process = {};
             if (!CreateProcessW(target->path, NULL, NULL, NULL, FALSE, 0, NULL,
                                 target->directory, &startup, &process)) {
+                Trace(L"panel launch failed error=%lu", GetLastError());
                 SetDlgItemTextW(dlg, 703, L"无法打开设置面板。请检查安装文件后重试。");
                 return TRUE;
             }
+            Trace(L"panel launched pid=%lu", process.dwProcessId);
             CloseHandle(process.hThread);
             CloseHandle(process.hProcess);
         } else if (LOWORD(wp) != IDOK && LOWORD(wp) != IDCANCEL) {
@@ -881,12 +969,16 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return HTCLIENT;
     }
     case WM_CREATE: {
+        installedDebug=pse::Enabled();
+        SelectTrace(installedDebug);
+        Trace(L"installer opened debug=%d",int(installedDebug));
         CreateControls(hwnd);
         wchar_t pico[MAX_PATH];
         DetectPicoPath(pico,MAX_PATH);
         SetWindowTextW(g_hPicoPath,pico);
         SetWindowTextW(g_hInstallPath,L"C:\\Program Files\\PicoStreamingEnhance");
-        SetStatus(L"安装或卸载会重启串流服务，请先结束串流。");
+        SetStatus(logWarning ? L"桌面日志写入失败，请检查权限和文件占用。" :
+                  L"安装或卸载会重启串流服务，请先结束串流。");
         Arrange(hwnd);
         return 0;
     }
@@ -947,7 +1039,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         HDC dc=(HDC)wp;
         HWND control=(HWND)lp;
         const bool edit=control==g_hPicoPath || control==g_hInstallPath;
-        const bool white=control==g_hDesktop;
+        const bool white=control==g_hDesktop || control==g_hDebug;
         SetTextColor(dc,control==g_hStatus ? kMuted : kText);
         SetBkColor(dc,edit ? kField : white ? kWhite : kBg);
         return (LRESULT)(edit ? g_theme.editBrush : white ? GetStockObject(WHITE_BRUSH) : g_theme.bgBrush);
@@ -967,6 +1059,20 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (busy) return 0;
         switch (LOWORD(wp)) {
+        case IDC_DEBUG_LOG:
+            if (HIWORD(wp)==BN_CLICKED) {
+                bool checked = SendMessageW(g_hDebug,BM_GETCHECK,0,0)==BST_CHECKED;
+                if (!checked) Trace(L"installer logging disabled by user");
+                SelectTrace(checked);
+                if (checked) Trace(L"installer logging enabled by user");
+                SetStatus(!checked ? L"安装后关闭调试日志，已有记录会保留。" :
+                          logWarning ? L"桌面日志写入失败，请检查权限和文件占用。" :
+                          L"桌面记录带时间的操作和运行状态，满 512 KiB 清理旧记录。");
+            }
+            return 0;
+        case IDC_DESKTOP:
+            Trace(L"shortcut selected=%d", int(SendMessageW(g_hDesktop,BM_GETCHECK,0,0)==BST_CHECKED));
+            return 0;
         case IDC_BROWSE_PICO: BrowseDir(hwnd,g_hPicoPath); return 0;
         case IDC_BROWSE_INST: BrowseDir(hwnd,g_hInstallPath); return 0;
         case IDC_INSTALL: BeginOperation(hwnd,false); return 0;
@@ -976,6 +1082,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     case WM_DESTROY:
+        Trace(L"installer closed");
         KillTimer(hwnd,BadgeTimer);
         PostQuitMessage(0);
         return 0;
@@ -1001,7 +1108,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     wc.lpszClassName = SingleInstance::Setup.windowClass;
     RegisterClassW(&wc);
     RECT work=UiWindow::LaunchArea();
-    HWND hwnd=CreateWindowExW(0,wc.lpszClassName,L"PicoStreamingEnhance 3.0 安装程序",
+    HWND hwnd=CreateWindowExW(0,wc.lpszClassName,L"PicoStreamingEnhance 3.01 安装程序",
         WS_POPUP|WS_THICKFRAME|WS_MINIMIZEBOX|WS_MAXIMIZEBOX|WS_CLIPCHILDREN,
         work.left,work.top,1,1,nullptr,nullptr,hInst,nullptr);
     MSG msg{};
