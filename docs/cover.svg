@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1200 352" width="1200" height="352" role="img" aria-labelledby="title desc">
   <title id="title">PicoStreamingEnhance</title>
-  <desc id="desc">PICO 互联串流增强工具，版本 3.01，适用于 Windows x64，使用 MIT 许可。</desc>
+  <desc id="desc">PICO 互联串流增强工具，版本 3.02，适用于 Windows x64，使用 MIT 许可。</desc>
   <defs>
     <linearGradient id="sky" x2="0" y2="1">
       <stop stop-color="#072d32"/><stop offset=".58" stop-color="#12564f"/><stop offset="1" stop-color="#479181"/>
@@ -95,19 +95,13 @@
     <g font-family="Segoe UI,Arial,sans-serif" text-anchor="middle">
       <text x="600" y="211" font-size="73" font-weight="700" fill="#fff" letter-spacing="-2.6">PicoStreaming<tspan fill="#abf6ce">Enhance</tspan></text>
       <g fill="#103e3e" stroke="#62958a" stroke-width="1.25">
-        <rect x="351" y="244" width="120" height="44" rx="22"/>
-        <rect x="485" y="244" width="219" height="44" rx="22"/>
-        <rect x="718" y="244" width="131" height="44" rx="22"/>
+        <rect x="280" y="245" width="114" height="46" rx="23"/>
+        <rect x="408" y="245" width="260" height="46" rx="23"/>
+        <rect x="682" y="245" width="238" height="46" rx="23"/>
       </g>
-      <g fill="#f5fffa" font-size="23" font-weight="600">
-        <text x="428" y="274">v3.01</text><text x="613" y="274">Windows x64</text><text x="798" y="274">MIT</text>
-      </g>
-      <g transform="translate(375 255)" fill="none" stroke="#abf6ce" stroke-width="2" stroke-linejoin="round">
-        <path d="M1 1h10l11 11-10 10L1 11Z"/><circle cx="7" cy="7" r="1.35"/>
-      </g>
-      <path fill="#abf6ce" d="M507 256h9v9h-9zm11 0h9v9h-9zm-11 11h9v9h-9zm11 0h9v9h-9z"/>
-      <g transform="translate(744,255)" stroke="#abf6ce" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M11 1v20m-5 0h10M2 5h18M4 5l-4 10h8L4 5Zm14 0-4 10h8L18 5Z"/>
+      <g fill="#f5fffa" font-size="22" font-weight="600">
+        <text x="337" y="276">v3.02</text><text x="538" y="276">PICO Connect 10.6.7</text>
+        <text x="801" y="276" fill="#abf6ce">2160 × 2160 / eye</text>
       </g>
     </g>
   </g>

@@ -46,6 +46,14 @@ inline std::wstring Directory() {
     }
     return L"C:\\Program Files\\Streaming Service";
 }
+// 仅处理串流目录内的服务进程。同名程序或无法核对路径的进程一律跳过。
+inline bool MatchesServer(HANDLE process,const std::wstring& expected) {
+    wchar_t path[MAX_PATH]{};
+    DWORD size=_countof(path);
+    return QueryFullProcessImageNameW(process,0,path,&size) &&
+           !_wcsicmp(path,expected.c_str());
+}
+inline std::wstring ServerPath() { return Directory()+L"\\ps_server.exe"; }
 inline const wchar_t* Config() {
     static const auto file=Directory()+L"\\pico_bitrate.ini";
     return file.c_str();

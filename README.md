@@ -1,22 +1,44 @@
 <p align="center">
-  <img src="docs/cover.svg" width="100%" alt="PicoStreamingEnhance 3.01 · Windows x64 · MIT">
+  <img src="docs/cover.svg" width="100%" alt="PicoStreamingEnhance 3.02 · Windows x64 · MIT">
 </p>
 
 <p align="center">
-  <strong>PICO 互联增强与修复工具</strong><br>
-  H.265 / AV1 码率突破 150 Mbps 上限<br>
-  解除插帧时的 45 帧限制 · 修复麦克风延迟
+  <strong>3.02 适配 PICO 互联 10.6.7 · 解锁单眼 2160 × 2160 编码</strong><br>
+  H.265 / AV1 突破 150 Mbps · 解除插帧 45 FPS 限制 · 自适应插帧 · 麦克风延迟守卫
 </p>
 
 <p align="center">
-  <a href="https://github.com/qshsbbs/PicoStreamingEnhance/releases/download/v3.01/PicoStreamingEnhance-3.01-Setup.exe"><img src="docs/download.svg" width="276" alt="下载 PicoStreamingEnhance 3.01 安装器"></a>
+  <a href="https://github.com/qshsbbs/PicoStreamingEnhance/releases/download/v3.02/PicoStreamingEnhance-3.02-Setup.exe"><img src="docs/download.svg" width="276" alt="下载 3.02 Windows x64 安装器"></a>
   <br>
-  <sub>适配 PICO Connect 10.6.6 · Streaming Service 2.2.4.4</sub>
+  <sub>Windows x64 · MIT · 安装器未签名 · <a href="https://github.com/qshsbbs/PicoStreamingEnhance/releases/tag/v3.02">版本说明与 SHA-256</a></sub>
 </p>
 
 <p align="center">
   <a href="#二怎么安装">安装</a> · <a href="#三使用方法">设置</a> · <a href="#五常见问题">常见问题</a> · <a href="CHANGELOG.md">更新记录</a>
 </p>
+
+## 3.02 更新亮点
+
+**升级到 PICO 互联 10.6.7 后，请使用 3.02。** 本版适配串流服务 2.4.2.0，修复桌面串流黑屏和 PICO 互联 LE 窗口识别问题。10.6.6 对应的 2.2.4.4 仍保留原有功能。
+
+**PICO 4 Ultra 的单眼屏幕是 2160 × 2160，原版「超高清+」实测每眼编码为 1920 × 1920。** 现在可以在独立的「编码分辨率」卡片中开启 2160 档。开关默认关闭，仅适用于上面提到的 10.6.7 构建与「超高清+」。
+
+[![3.02 设置面板，左下角为单眼编码开关。图中为演示数据。](docs/panel.png)](docs/panel.png)
+
+| PICO 4 Ultra · 双路 AV1 实测 | 原版超高清+ | 开启 2160 档 |
+| --- | ---: | ---: |
+| 每眼源画面 | 3480 × 3480 | 3480 × 3480 |
+| 每眼有效画面 | 1914 × 1914 | 2160 × 2160 |
+| 每眼编码输出 | 1920 × 1920 | **2160 × 2160** |
+
+头显返回的两路协商尺寸和电脑端的两个编码器均确认达到 2160 × 2160。每帧编码像素增加约 **26.6%**，不改变 SteamVR 渲染比例或码率上限。实际清晰度与延迟取决于电脑、头显和连接条件。
+
+<details>
+<summary><strong>查看编码分辨率说明与像素对齐示例</strong></summary>
+
+<p align="center"><img src="docs/resolution.png" width="480" alt="原版尺寸对齐规则、性能取舍与恢复步骤"></p>
+
+</details>
 
 ## 一、这是什么
 
@@ -31,27 +53,34 @@
 > **保存后就能关掉设置面板，无需后台常驻。**<br>
 > 重启电脑后，照常连接 PICO 互联，打开 SteamVR 和游戏即可。串流服务和 SteamVR 会按保存的设置工作。
 
-[![PicoStreamingEnhance 设置面板，依次为串流码率、自适应插帧和麦克风延迟守卫。图中为演示数据。](docs/panel.png)](docs/panel.png)
-
 ## 二、怎么安装
 
 先确认原版 PICO 互联可以正常串流，并核对[适配版本](#四适配版本)。**安装会重启串流服务，当前连接会断开。**
 
-1. **下载**　只需 [PicoStreamingEnhance-3.01-Setup.exe](https://github.com/qshsbbs/PicoStreamingEnhance/releases/download/v3.01/PicoStreamingEnhance-3.01-Setup.exe)。安装包未签名，运行前可按[安全说明](#八安全说明)校验。
+1. **下载**　使用 `PicoStreamingEnhance-3.02-Setup.exe`。请在[发布页](https://github.com/qshsbbs/PicoStreamingEnhance/releases)核对版本。10.6.7 需要 3.02，旧版 3.01 不适用。安装包未签名，运行前可按[安全说明](#八安全说明)校验。
 2. **准备**　结束串流，退出 SteamVR，关闭新旧版本的设置面板。升级用户建议先另存一份 `pico_bitrate.ini`。
 3. **安装**　双击安装器并允许管理员权限。核对检测到的 PICO 串流服务目录，设置面板建议保留默认目录，需要排查问题时勾选「安装调试版本」，然后点击「安装」。
 4. **打开**　安装完成后点「立即打开」进入设置。点「确定」会退出安装器，之后可用桌面快捷方式打开。
 
 <details>
-<summary><strong>从 2.9 或 3.0 升级、卸载或恢复原版</strong></summary>
+<summary><strong>从 2.9、3.0 或 3.01 升级、卸载或恢复原版</strong></summary>
 
-- **升级**　安装器会保留已有配置。升级后请使用新的 PicoStreamingEnhance 入口。旧版面板和快捷方式可能仍在，请勿用旧版安装器卸载 3.01。
-- **卸载**　结束串流，退出 SteamVR 和面板。重新打开 3.01 安装器，确认目录与安装时一致，选择「卸载」。它会用校验过的备份恢复原厂 DLL，保留备份和 INI。
+- **升级**　安装器会保留现有的 `pico_bitrate.ini`。建议在升级 PICO 互联前先备份此文件。若升级后文件已丢失，安装器会创建默认配置，请重新核对码率和插帧阈值。升级后请使用新的 PicoStreamingEnhance 入口。旧版面板和快捷方式可能仍在，请勿用旧版安装器卸载 3.02。
+- **卸载**　结束串流，退出 SteamVR 和面板。重新打开 3.02 安装器，确认目录与安装时一致，选择「卸载」。它会用校验过的备份恢复原厂 DLL，保留备份和 INI。
 - **恢复**　如果原始备份丢失、校验失败或 PICO 互联已更新，请使用官方安装程序修复 PICO 互联。避免混用不同版本的 DLL。
 
 </details>
 
 ## 三、使用方法
+
+### 单眼编码 2160 × 2160（实验）
+
+仅用于已识别的 Windows 版 PICO 互联 10.6.7 串流服务 2.4.2.0，在「超高清+」的 3480 × 3480 源画面下生效。默认关闭。开启后每眼编码像素比 1920 × 1920 增加约 26.6%，码率上限保持原设置。实际清晰度取决于渲染、编码和头显显示，可能增加延迟或导致兼容问题。
+
+1. 在 PICO 互联的游戏设置选「超高清+」。先结束串流，再在独立的「编码分辨率」卡片中打开「单眼 1920 → 2160」。窄窗口请先选「分辨率」。点问号可查看原版的像素对齐过程及性能取舍。
+2. 点击「应用并重启服务」，重新连接头显并进入 SteamVR。只点「保存配置」需等下次服务启动才生效。
+3. 在服务目录的 `ps_server.log` 中查看本次 PCVR 的两条 `InitEncoder` 记录。两路均显示 `w= 2160, h= 2160` 才表示编码器采用了目标尺寸。
+4. 遇到卡顿、黑屏或画面变形，关闭该开关，再次应用并重启服务。无需调整 SteamVR 渲染比例。
 
 ### 串流码率
 
@@ -115,15 +144,34 @@
 
 ## 四、适配版本
 
-| 组件 | 3.01 适配范围 |
+| 组件 | 3.02 适配范围 |
 | --- | --- |
-| PICO Connect（PICO 互联） | **10.6.6** |
-| Streaming Service（串流服务） | **2.2.4.4** |
+| PICO 互联 **10.6.7** | Streaming Service **2.4.2.0** |
+| PICO 互联 **10.6.6** | Streaming Service **2.2.4.4** |
 | 原始组件 | 安装器核对 `ps_server.exe` 和原厂 `ps_common.dll` 的 SHA-256 |
+
+从 10.6.6 升级到 10.6.7 后，请重新运行 3.02 安装器。若检测到旧版原厂备份，安装器会先将它归档为 `ps_common_orig.2.2.4.4.dll`，再备份新版本。卸载时只恢复与当前服务匹配的原件。
 
 即使版本号相同，文件也可能不同。如果提示不支持当前构建，安装器会在替换组件前停止。PICO 互联更新后，请重新确认兼容性。
 
 ## 五、常见问题
+
+<details>
+<summary><strong>升级到 10.6.7 后，转头时画面抖动，或者自适应插帧不工作，先检查什么？</strong></summary>
+
+1. 先备份串流服务目录下的 `pico_bitrate.ini`。官方重装可能移除这份设置，并把串流 DLL 恢复为原厂版本。即使还可以打开增强面板，增强功能也可能没有加载。
+2. 连接头显并启动 SteamVR，在串流服务目录的 `ps_server.log` 中查看**本次连接**的记录。电脑端 `ProcessClientInitializePICOConnectInfoEvent` 显示 10.6.7 时，`AddDriverClient` 中的驱动版本应为 2.4.2.0。如果仍是 2.2.4.4，请先退出游戏、SteamVR 和 PICO 互联，用官方安装程序修复电脑端，再次连接核对。头显端的 `SendUpdatePeerAppInfoToDriver` 可能显示 10.6.6，两端可以不同。
+3. 结束串流，运行 3.02 安装器恢复增强组件。在面板中核对码率、解锁开关、自适应阈值和等待时间。保存后可关闭面板，重新连接头显并启动 SteamVR，控制器会随 SteamVR 运行。
+4. 如果版本匹配后仍然抖动，分别在 SteamVR 和同一个游戏场景比较，记录游戏帧率、编码耗时和网络延迟。分享日志时请先移除设备标识等个人信息。
+
+</details>
+
+<details>
+<summary><strong>电脑端已经更新，为什么性能面板还显示旧版本？</strong></summary>
+
+电脑端和头显端的 PICO 互联分别更新。例如，电脑端可运行 10.6.7，头显的性能面板仍显示 10.6.6。先在头显的 PICO 互联连接前页面左上角核对头戴端应用版本，再到头显应用商店查看该设备能否更新。增强工具不会更改官方应用的版本号。安装器按电脑端串流服务和原始 DLL 的校验值判断兼容性。仅凭性能面板的版本号无法判断电脑端是否回退。
+
+</details>
 
 <details>
 <summary><strong>设了 300 Mbps，为什么读数忽高忽低？</strong></summary>
@@ -137,9 +185,9 @@
 <details>
 <summary><strong>超过 45 FPS 十几秒了，为什么还在插帧？</strong></summary>
 
-先看「切换档位」。**45 / 90 档要高于 90 FPS 才会请求关闭**。希望超过 45 FPS 就开始计时，请选「默认 · 45 FPS」。
+先看「切换档位」。**45 / 90 档要高于 90 FPS 才会请求关闭**。希望超过 45 FPS 就开始计时，请选「默认 · 45 FPS」。等于 45 时不会切换。计时结束后，还需要等待 PICO 互联确认开关状态。
 
-再看面板里的游戏帧率和计时。如果提示「未能确认 PICO 插帧切换」，请恢复 PICO 互联窗口，确认 SteamVR 正在运行，并检查简体中文文字识别支持。
+3.02 已支持「PICO互联LE」窗口。再看面板里的游戏帧率和计时。如果提示「未能确认 PICO 插帧切换」，请恢复 PICO 互联窗口，确认 SteamVR 正在运行，并检查简体中文文字识别支持。
 
 </details>
 
@@ -172,6 +220,7 @@
 
 关闭设置面板后，各功能跟着对应的程序工作。
 
+- **单眼编码**　[尺寸计算逻辑](src/encode2160.h)仅在匹配的服务进程中调整超高清+ 的有效画面及编码对齐，保留桌面串流的计算方式。
 - **码率解锁**　串流组件读取各编码格式的配置，用设定值计算编码目标，使 H.265 和 AV1 游戏流能超过原版的 150 Mbps 上限。此调整仅适用于识别为方形单眼画面的 PCVR 游戏流。
 - **帧率解锁与自适应插帧**　开启实验性解锁后，游戏渲染帧率可以超过头显刷新率的一半。启用自动切换后，SteamVR 启动的控制组件会根据游戏提交帧率、阈值和持续时间请求切换 PICO 原生插帧。
 - **麦克风延迟修复**　即使游戏暂时停止采集，守卫仍通过 WASAPI 共享模式读取虚拟麦克风，按阈值清理积压的音频。
@@ -179,8 +228,8 @@
 <details>
 <summary>查看安装器、代理 DLL 和自动启动的实现</summary>
 
-- [安装器](setup/Installer.cpp)先校验本机文件，将原厂库备份为 `ps_common_orig.dll`，再部署同名代理库 `ps_common.dll`。3.01 安装包不包含 PICO 原厂 DLL。
-- [串流组件](src/dllmain.cpp)保留 483 个导出项，按需处理编码配置。开启实验性解锁后，它会调整匹配版本服务进程中的运行时行为，磁盘上的 `ps_server.exe` 保持原样。
+- [安装器](setup/Installer.cpp)先校验本机文件，将原厂库备份为 `ps_common_orig.dll`，再部署同名代理库 `ps_common.dll`。3.02 安装包不包含 PICO 原厂 DLL。
+- [串流组件](src/dllmain.cpp)保留 483 个旧版导出项并补齐新版所需的 119 项，按需处理编码配置。开启实验性解锁后，它会调整匹配版本服务进程中的运行时行为，磁盘上的 `ps_server.exe` 保持原样。
 - [插帧控制组件](config/adaptive_asw.cpp)通过 SteamVR 应用清单启动，借助当前用户的计划任务和本机文字识别操作 PICO 互联设置窗口。退出 SteamVR 后控制组件随之退出。
 - [麦克风守卫](src/mic_guard.cpp)在串流服务内运行，状态写入 `pico_micguard_status.txt`。状态按周期刷新，设备和计数变化可能稍后才显示。
 
@@ -194,10 +243,10 @@
 
 ## 八、安全说明
 
-安装器未做数字签名。请从[本项目发布页](https://github.com/qshsbbs/PicoStreamingEnhance/releases/tag/v3.01)下载，在下载目录打开 PowerShell，核对结果与发布页上的 SHA-256 是否一致。
+安装器未做数字签名。请从[本项目发布页](https://github.com/qshsbbs/PicoStreamingEnhance/releases)下载，在下载目录打开 PowerShell，核对结果与发布页上的 SHA-256 是否一致。
 
 ```powershell
-'PicoStreamingEnhance-3.01-Setup.exe' |
+'PicoStreamingEnhance-3.02-Setup.exe' |
   Get-FileHash -Algorithm SHA256
 ```
 
@@ -210,10 +259,11 @@ PicoStreamingEnhance 是独立开发的第三方工具，与 PICO 官方无关�
 ## 附录
 
 <details>
-<summary><strong>更新内容 · 从 PicoMicGuard 到 3.01</strong></summary>
+<summary><strong>更新内容 · 从 PicoMicGuard 到 3.02</strong></summary>
 
 | 版本 | 主要变化 |
 | --- | --- |
+| [3.02](CHANGELOG.md) | 适配 PICO 互联 10.6.7，解锁单眼 2160 × 2160 编码，修复黑屏与 LE 自适应插帧 |
 | [3.01](CHANGELOG.md) | 新增可选桌面日志、问题标记和日志定位，修复管理员权限下日志无法写入或打开的问题 |
 | [3.0](https://github.com/qshsbbs/PicoStreamingEnhance/releases/tag/v3.0) | 更名 PicoStreamingEnhance，重做横向自适应面板和安装器，加入单实例提示，改用本机原厂库备份 |
 | 2.9 | 引入插帧时解除 45 帧限制的实验功能，后续加入按游戏帧率自动切换 |
@@ -230,6 +280,7 @@ PicoStreamingEnhance 是独立开发的第三方工具，与 PICO 官方无关�
 ```ini
 [Bitrate]
 EnableOverride=1
+Encode2160=0
 H264_Mbps=0
 H265_Mbps=400
 AV1_Mbps=300
@@ -250,7 +301,7 @@ Enable=1
 FlushThresholdMs=0
 ```
 
-守卫默认匹配 `PicoStreamingMicrophone`。建议用面板调整插帧规则，便于同步更新 SteamVR 启动项。旧版 `EnableUnlock` 和 `TargetFps` 是兼容字段，3.01 面板使用 `ExperimentalDriverUnlock`。
+守卫默认匹配 `PicoStreamingMicrophone`。建议用面板调整插帧规则，便于同步更新 SteamVR 启动项。旧版 `EnableUnlock` 和 `TargetFps` 是兼容字段，3.02 面板使用 `ExperimentalDriverUnlock`。
 
 </details>
 
@@ -262,13 +313,14 @@ FlushThresholdMs=0
 ```bat
 build_all.bat
 tests\verify.bat
+tests\debug.bat
 ```
 
 首次构建会从 NuGet 下载 `Microsoft.Web.WebView2 1.0.4370.26`，校验包及所需文件的 SHA-256。已有匹配的本地依赖时可离线构建。
 
-构建后，串流组件位于 `build`，设置面板位于 `config\build`，完整安装器 `PicoStreamingEnhance-3.01-Setup.exe` 位于 `setup\build`。
+构建后，串流组件位于 `build`，设置面板位于 `config\build`，完整安装器 `PicoStreamingEnhance-3.02-Setup.exe` 位于 `setup\build`。
 
-[验证脚本](tests/verify.bat)对比安装包内嵌文件和构建输入，并在独立目录测试备份、升级和恢复。缺少匹配原件时会跳过对应测试。单实例测试会短暂打开并自动关闭两个提示框。测试不会停止串流服务或覆盖实际安装。
+[验证脚本](tests/verify.bat)对比安装包内嵌文件和构建输入，并在独立目录测试备份、双向迁移和恢复。帧率测试只读取本机服务镜像，在隔离副本上校验通知逻辑。缺少匹配原件时会跳过对应测试。单实例测试会短暂打开并自动关闭两个提示框。测试不会停止串流服务或覆盖实际安装。
 
 </details>
 

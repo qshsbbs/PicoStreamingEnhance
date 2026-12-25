@@ -136,7 +136,7 @@ inline bool Append(const char* bytes,DWORD len) {
 inline bool Record(const SYSTEMTIME& t,DWORD tid,const wchar_t* component,const wchar_t* message) {
     wchar_t line[1600]{};
     int n=_snwprintf_s(line,_countof(line),_TRUNCATE,
-        L"PSE3 %04u-%02u-%02u %02u:%02u:%02u.%03u 3.01 [%s %lu/%lu] %.1200s",
+        L"PSE3 %04u-%02u-%02u %02u:%02u:%02u.%03u 3.02 [%s %lu/%lu] %.1200s",
         t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond,t.wMilliseconds,
         component,GetCurrentProcessId(),tid,message);
     if(n<=0) return false;

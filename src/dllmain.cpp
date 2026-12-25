@@ -5,7 +5,7 @@
 //
 //  【A】码率解锁（沿用 PicoBitrateUnlock v1.0.0）
 //       ps_server.exe 通过 ps_common.dll 的 VideoCodecConfig 访问器读写码率，
-//       本 DLL 转发全部 483 个导出到 ps_common_orig.dll，仅拦截 4 个码率
+//       本 DLL 保留旧版 483 项并扩展至 602 项，处理 4 个码率和 3 个帧率
 //       访问器，按 codec 类型 + 同目录 pico_bitrate.ini 覆写 bitrate_kbps。
 //
 //  【B】麦克风延迟守卫（新增）
@@ -30,12 +30,13 @@
 #include <cwchar>
 #include <cstdio>
 #include <cstdarg>
-#include <map>
 #include <wincrypt.h>
 #include <cstring>
 #pragma comment(lib, "crypt32.lib")
 
 #include "common.h"
+#include "half_rate.h"
+#include "encode2160.h"
 #include "stream_trace.h"
 #include "mic_guard.h"
 
@@ -320,39 +321,17 @@ extern "C" int* Hook_BitrateKbpsMutable(void* self) {
 }
 
 // ----------------------------------------------------------------------------
-// FPS 覆写（影子引用方案）
-//   ps_server 通过 fps() mutable 拿引用写 45（插帧半帧率），写动作发生在
-//   返回引用之后、无法直接拦截（v2.9 直接改字段被证实无效：渲染节流不走
-//   访问器读取）。影子方案：
-//     1. fpsMutable 返回「影子 int」，ps_server 的读写全部落在影子；
-//     2. 真字段(+0x14) 永不被 45 污染 —— 复制链「直接读内存」与编码器的
-//        任何读取路径拿到的都是翻译后的目标帧率；
-//     3. 每次调用时把影子值翻译（45→目标帧率）并同步回真字段。
-// ----------------------------------------------------------------------------
-static SRWLOCK g_fpsShadowLock = SRWLOCK_INIT;
-static std::map<void*, int> g_fpsShadows;   // self -> shadow value（只增不删，节点地址稳定）
-
-static int* FpsShadowFor(void* self) {
-    AcquireSRWLockExclusive(&g_fpsShadowLock);
-    auto it = g_fpsShadows.find(self);
-    if (it == g_fpsShadows.end()) {
-        int init = *(int*)((char*)self + OFF_FPS);
-        it = g_fpsShadows.emplace(self, init).first;
-    }
-    int* p = &it->second;
-    ReleaseSRWLockExclusive(&g_fpsShadowLock);
-    return p;   // std::map 节点地址稳定，锁释放后仍有效
-}
-
-static int ApplyFpsOverride(int orig) {
-    Config c;
+// 旧版 EnableUnlock 只对已识别的 PCVR 画面翻译 45 FPS，桌面和初始化阶段原样传递。
+// 面板的 ExperimentalDriverUnlock 由驱动通知单独处理，不改变编码器帧率。
+static int ApplyFpsOverride(void* self,int orig) {
+    if (orig!=45) return orig;
+    const auto* fields=static_cast<const char*>(self);
+    const int width=*reinterpret_cast<const int*>(fields+OFF_WIDTH);
+    if(width<=0 || width!=*reinterpret_cast<const int*>(fields+OFF_HEIGHT)) return orig;
     AcquireSRWLockShared(&g_cfgLock);
-    c = g_cfg;
+    const int out=g_cfg.FpsUnlock ? g_cfg.FpsTarget : orig;
     ReleaseSRWLockShared(&g_cfgLock);
-
-    if (!c.FpsUnlock) return orig;
-    if (orig == 45) return c.FpsTarget;   // 插帧的半帧率 → 目标帧率
-    return orig;
+    return out;
 }
 
 static void LogFpsOnce(int eff) {
@@ -366,7 +345,7 @@ extern "C" int Hook_GetFps(void* self) {
     int orig = *(int*)((char*)self + OFF_FPS);
     if (!g_ready) return orig;
     MaybeReload();
-    int out = ApplyFpsOverride(orig);
+    int out = ApplyFpsOverride(self,orig);
     if (out != orig) LogFpsOnce(out);
     return out;
 }
@@ -375,78 +354,42 @@ extern "C" int Hook_FpsConst(void* self) {
     int orig = *(int*)((char*)self + OFF_FPS);
     if (!g_ready) return orig;
     MaybeReload();
-    int out = ApplyFpsOverride(orig);
+    int out = ApplyFpsOverride(self,orig);
     if (out != orig) LogFpsOnce(out);
     return out;
 }
 
 extern "C" int* Hook_FpsMutable(void* self) {
-    if (!g_ready) return (int*)((char*)self + OFF_FPS);
+    // 10.6.7 通过 int& 写入后可立即复制整个配置。临时引用会让编码器拿到 0 FPS。
+    auto* field=reinterpret_cast<int*>(static_cast<char*>(self)+OFF_FPS);
+    if (!g_ready) return field;
     MaybeReload();
-    int* shadow = FpsShadowFor(self);
-    int eff = ApplyFpsOverride(*shadow);
-    int realVal = *(int*)((char*)self + OFF_FPS);
-    if (eff != realVal) {
-        *(int*)((char*)self + OFF_FPS) = eff;   // 同步真字段（复制链/直接读内存的路径）
+    int eff=ApplyFpsOverride(self,*field);
+    if (eff!=*field) {
+        *field=eff;
         LogFpsOnce(eff);
     }
-    if (*shadow != eff) *shadow = eff;          // 影子归一化
-    return shadow;                              // 返回影子引用：ps_server 的写落影子，不污染真字段
+    return field;
 }
 
 // ----------------------------------------------------------------------------
 // init worker thread (deferred: never touch files/loader-lock in DllMain)
 // ----------------------------------------------------------------------------
-static bool IsKnownHalfRateHost(const wchar_t* path) {
-    const wchar_t* filename=wcsrchr(path,L'\\');
-    if(!filename || _wcsicmp(filename+1,L"ps_server.exe")) return false;
-    constexpr BYTE supported[]={
-        0x0c,0x7d,0xd7,0x21,0xd4,0xbb,0x2e,0xb7,0x00,0x62,0xe9,0xea,0x0f,0xce,0x3b,0xf5,
-        0xb5,0x64,0x53,0x4a,0xba,0x90,0xdc,0x54,0x5d,0x8a,0x60,0x10,0x63,0xa3,0x74,0xd9
-    };
-    HANDLE file=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
-    if(file==INVALID_HANDLE_VALUE) return false;
-    DWORD size=GetFileSize(file,NULL);
-    HANDLE mapping=size && size<32*1024*1024 ? CreateFileMappingW(file,NULL,PAGE_READONLY,0,0,NULL) : NULL;
-    const BYTE* view=mapping ? static_cast<const BYTE*>(MapViewOfFile(mapping,FILE_MAP_READ,0,0,0)) : nullptr;
-    BYTE digest[32];
-    DWORD length=sizeof(digest);
-    bool matched=view && CryptHashCertificate2(L"SHA256",0,NULL,view,size,digest,&length) &&
-                 length==sizeof(supported) && !memcmp(digest,supported,sizeof(supported));
-    if(view) UnmapViewOfFile(view);
-    if(mapping) CloseHandle(mapping);
-    CloseHandle(file);
-    return matched;
-}
-
-// Experiment scoped to the driver notification. The encoder and PICO ASW setting
-// use their existing paths. Confirm the headset continues synthesizing frames in a live test.
+// 只调整发给驱动的半帧通知，保留 PICO 原生插帧设置。
 static void ApplyDriverHalfRateExperiment(const wchar_t* host) {
     if(GetPrivateProfileIntW(L"Fps",L"ExperimentalDriverUnlock",0,g_iniPath)!=1) return;
-    if(!IsKnownHalfRateHost(host)){
+    const auto* filename=wcsrchr(host,L'\\');
+    if(!filename || _wcsicmp(filename+1,L"ps_server.exe")) return;
+    const auto* build=PackageFiles::FindServer(host);
+    const auto* profile=HalfRate::ForBuild(build);
+    if(!profile) {
         LogFmt(L"half-rate experiment skipped: unsupported ps_server image");
         return;
     }
-    constexpr DWORD siteRva=0x000c13f0;
-    constexpr BYTE expected[]={0x49,0x8b,0xce,0xe8,0x0b,0xff,0xf9,0xff,0x88,0x45,0xaf,0x48,0x8b,0xbe,0x38,0x02,0x00,0x00};
-    constexpr LONG64 original=0xaf4588fff9ff0be8ULL;
-    constexpr LONG64 returnFalse=0xaf4588909090c031ULL;
-    auto site=reinterpret_cast<BYTE*>(GetModuleHandleW(NULL))+siteRva;
-    if(memcmp(site-3,expected,sizeof(expected))){
-        LogFmt(L"half-rate experiment skipped: instruction context differs");
-        return;
-    }
-    DWORD protection=0;
-    if(!VirtualProtect(site,sizeof(returnFalse),PAGE_EXECUTE_READWRITE,&protection)){
-        LogFmt(L"half-rate experiment skipped: could not write driver notification");
-        return;
-    }
-    bool changed=InterlockedCompareExchange64(reinterpret_cast<volatile LONG64*>(site),returnFalse,original)==original;
-    FlushInstructionCache(GetCurrentProcess(),site,sizeof(returnFalse));
-    DWORD previous=0;
-    VirtualProtect(site,sizeof(returnFalse),protection,&previous);
-    LogFmt(changed ? L"half-rate experiment active: outgoing driver half-rate flag forced off"
-                   : L"half-rate experiment skipped: instruction bytes changed before install");
+    BYTE* site=reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr))+profile->rva;
+    const wchar_t* error=HalfRate::Apply(site,*profile);
+    if(error) LogFmt(L"half-rate experiment failed (%s): %s",build->version,error);
+    else LogFmt(L"half-rate experiment active: outgoing driver half-rate flag forced off (%s)",build->version);
 }
 static DWORD WINAPI InitThread(LPVOID) {
     // 记录宿主进程，升级 PICO 后排查用
@@ -459,6 +402,10 @@ static DWORD WINAPI InitThread(LPVOID) {
         streamtrace::Push(L"InitThread start");
     }
     LoadConfig();
+    if(GetPrivateProfileIntW(L"Bitrate",L"Encode2160",0,g_iniPath)==1) {
+        bool ok=Encode2160::Install(reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr)),PackageFiles::FindServer(host));
+        LogFmt(L"Encode2160 %s",ok ? L"ready: UHD+ source 3480, effective 2160, output 2160" : L"unavailable: check service build and image");
+    }
     ApplyDriverHalfRateExperiment(host);
     InterlockedExchange(&g_ready, 1);
 

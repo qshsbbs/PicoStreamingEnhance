@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PicoStreamingEnhance 3.01 · 串流设置</title>
+<title>PicoStreamingEnhance 3.02 · 串流设置</title>
 <style>
 :root {
   --paper:#f5f6f1; --ink:#1a342d; --muted:#526860; --line:#dbe3db;
@@ -167,8 +167,24 @@ select { max-width:68%; padding:0 8px; font-size:var(--note) }
   opacity:0; pointer-events:none; transition:.18s; box-shadow:0 6px 24px #152b2624; width:max-content; max-width:86%
 }
 #toast.show { opacity:1; transform:translate(-50%,0) }
+/* 外框只负责圆角裁剪，滚动条留在标题和底部按钮之间。 */
 dialog { width:min(480px,90vw); max-height:84vh; border:none; border-radius:18px; color:var(--ink);
-  padding:22px 26px; box-shadow:0 18px 75px #102e2b3b; scrollbar-width:thin; font-size:14px }
+  padding:22px 26px; box-shadow:0 18px 75px #102e2b3b; overflow:hidden; font-size:14px }
+dialog[open] { display:flex; flex-direction:column }
+#guideBody { min-height:0; overflow:auto; overscroll-behavior:contain;
+  margin-right:-16px; padding-right:16px; overflow-wrap:anywhere }
+#guideBody::-webkit-scrollbar { width:7px }
+#guideBody::-webkit-scrollbar-track { background:transparent }
+#guideBody::-webkit-scrollbar-thumb { background:#b4c9be; border-radius:8px }
+#guideBody::-webkit-scrollbar-thumb:hover { background:#73998a }
+#guideBody::-webkit-scrollbar-button { display:none }
+#guideBody > :first-child { margin-top:0 }
+dialog .help-head,dialog .btn { flex:none }
+@media(max-height:510px) {
+  dialog { max-height:92vh; padding-block:12px }
+  dialog .help-head { margin-bottom:8px }
+  #guide .btn { margin-top:10px }
+}
 dialog::backdrop { background:#122f2959 }
 .help-head { justify-content:space-between; margin-bottom:12px }
 .help-head h2 { font-size:19px }
@@ -314,8 +330,7 @@ dialog .btn { margin:19px 0 0 auto; height:36px }
   .row { line-height:1.34 }
 }
 @media (max-height:459px) {
-  #bitrate .message { display:none }
-  #bitrate .card-bottom { padding:0 }
+
   #frame .card-bottom { display:flex; align-items:center; gap:9px }
   #aswNative { width:auto; min-width:0; font-size:12px }
   #aswState { margin:0; flex:1; line-height:1.35 }
@@ -356,6 +371,53 @@ dialog .btn { margin:19px 0 0 auto; height:36px }
 @media (prefers-reduced-motion:reduce) {
   *,*::after,*::before { transition:none!important; animation:none!important }
 }
+#resolution .topline { margin:0 }
+#resolution .symbol { background:#e5eff9; color:#36638b }
+#resolution .row { min-height:32px }
+#resolution label[for] { cursor:pointer }
+#resNote,.resDetail { color:var(--muted); font-size:var(--note); line-height:1.5 }
+.resDetail { margin-top:12px; line-height:1.75 }
+.pixelCompare { background:var(--soft); border-radius:12px; display:flex; align-items:center; justify-content:space-evenly; padding:13px 4px; color:var(--accent); font-size:12px; text-align:center }
+.pixelCompare strong { display:block; font-size:clamp(14px,3.6vw,18px); margin-top:2px }
+.pixelCompare span { font-size:20px }
+@media(min-width:850px){
+  .panels { grid-template-rows:1fr auto; row-gap:min(12px,var(--gap)) }
+  #frame { grid-column:2; grid-row:1/3 }
+  #voice { grid-column:3; grid-row:1/3 }
+  #resolution { grid-column:1; grid-row:2; padding-block:10px }
+  #resolution .symbol { width:28px; height:28px; border-radius:8px }
+  #resolution .symbol svg { width:18px; height:18px }
+  #resolution .topline { gap:8px }
+  #resolution .resDetail { display:none }
+  #bitrate { padding-block:12px }
+  #bitrate .row { flex:1; min-height:calc(var(--field) + 6px) }
+  #bitrate .topline,#bitrate .desc { margin-bottom:4px }
+}
+@media(min-width:850px) and (max-height:630px){
+  #bitrate .desc { display:none }
+  #bitrate,#resolution { padding-block:7px }
+}
+@media(min-width:850px) and (max-height:550px){
+  #resolution { display:grid;grid-template-columns:auto 1fr;align-items:center; column-gap:2px; padding-inline:8px }
+  #resolution .symbol,#resolution small,#bitrate .helper { display:none }
+  #resolution .topline { gap:2px }
+  #resolution h2 { font-size:14px }
+  #resolution .row { gap:4px; font-size:12px; justify-self:end }
+  #resolution .help { width:22px }
+  #resolution .topline { white-space:nowrap }
+  #resolution .topline h2 { flex:none }
+  #resNote { grid-column:1/3 }
+  #bitrate .row { min-height:calc(var(--field) + 4px) }
+}
+@media(min-width:850px) and (max-height:465px){
+  #resNote { position:absolute; clip-path:inset(50%); width:1px;height:1px;overflow:hidden }
+  #bitrate .row { min-height:calc(var(--field) + 2px) }
+}
+@media(max-width:849px){
+  #resolution .row { margin:8px 0; min-height:38px }
+  #resolution .resDetail { border-top:1px solid var(--line); padding-top:10px }
+  .tabs button { padding-inline:2px }
+}
 </style>
 </head>
 <body>
@@ -363,7 +425,7 @@ dialog .btn { margin:19px 0 0 auto; height:36px }
   <header class="titlebar">
     <div class="brand">
       <span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M2 8a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-5l-2-2h-2l-2 2H4a2 2 0 0 1-2-2Z"/><circle pathLength="1" cx="8.5" cy="12" r="1.6"/><circle pathLength="1" cx="15.5" cy="12" r="1.6"/></svg></span>
-      <strong>PicoStreamingEnhance 3.01</strong><em>串流设置</em>
+      <strong>PicoStreamingEnhance 3.02</strong><em>串流设置</em>
     </div>
     <div class="service"><span id="serviceDot" class="dot"></span><span id="serviceText">正在检查串流服务</span></div>
     <div class="diagnostics" id="diagnostics" role="group" aria-label="调试工具" hidden>
@@ -388,6 +450,7 @@ dialog .btn { margin:19px 0 0 auto; height:36px }
   </div>
   <nav class="tabs" role="tablist" aria-label="设置分区">
     <button role="tab" aria-controls="bitrate" aria-selected="true">串流码率</button>
+    <button role="tab" aria-controls="resolution" aria-selected="false">分辨率</button>
     <button role="tab" aria-controls="frame" aria-selected="false">自适应插帧</button>
     <button role="tab" aria-controls="voice" aria-selected="false">麦克风</button>
   </nav>
@@ -398,7 +461,7 @@ dialog .btn { margin:19px 0 0 auto; height:36px }
           <span class="symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18l6-7 4 4 8-10m-6 0h6v6"/></svg></span>
           <h2>串流码率</h2><button class="help" aria-label="码率帮助" title="查看码率说明"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.55 2.55 0 1 1 4.1 2c-1 .65-1.6 1.1-1.6 2.4m0 3h.01"/></svg></button>
         </div>
-        <p class="desc">双眼合计，只需调整正在使用的编码格式。</p>
+        <p class="desc">双眼码率合计，填 0 沿用 PICO 互联设置。</p>
         <div class="row" data-tip="填 0 沿用 PICO 互联的设置。建议先用默认值测试。">
           <label for="h264">H.264<span class="helper">建议保留默认</span></label>
           <div class="field"><input type="number" id="h264" min="0" max="2000" value="0"><span>Mbps</span></div>
@@ -415,9 +478,19 @@ dialog .btn { margin:19px 0 0 auto; height:36px }
           <label for="cap">总码率上限<span class="helper">0 表示不另设上限</span></label>
           <div class="field"><input type="number" id="cap" min="0" max="2000" value="0"><span>Mbps</span></div>
         </div>
-        <div class="card-bottom">
-          <p class="message">编码码率填 0 沿用 PICO 互联设置。实际码率会随画面和游戏帧率变化。</p>
+      </section>
+      <section class="card" id="resolution" aria-labelledby="resHeading">
+        <div class="topline">
+          <span class="symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5"/><rect x="7" y="8" width="10" height="8" rx="1"/></svg></span>
+          <h2 id="resHeading">编码分辨率</h2>
+          <button class="help" aria-label="编码分辨率说明" title="为什么是 1920？查看像素对齐与性能说明"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.55 2.55 0 1 1 4.1 2c-1 .65-1.6 1.1-1.6 2.4m0 3h.01"/></svg></button>
         </div>
+        <div class="row" data-tip="PICO 4 Ultra 单眼屏幕为 2160 × 2160。开启后将超高清+ 编码从 1920 × 1920 拉满至 2160 × 2160。切换后请应用并重启服务。">
+          <label for="encode2160">单眼 1920 → 2160 <small>（实验）</small></label>
+          <label class="switch"><input type="checkbox" id="encode2160" aria-label="单眼编码 2160 × 2160（实验）" aria-describedby="resNote"><span></span></label>
+        </div>
+        <p id="resNote">超高清+ · 切换后点「应用并重启服务」</p>
+        <p class="resDetail">PICO 4 Ultra 单眼屏幕为 2160 × 2160。原版超高清+ 每眼编码 1920 × 1920，开启后强制拉满至屏幕分辨率。</p>
       </section>
 
       <section class="card" id="frame">
@@ -497,9 +570,20 @@ dialog .btn { margin:19px 0 0 auto; height:36px }
 <div id="toast" role="status"></div>
 <dialog id="guide" aria-labelledby="guideTitle">
   <div class="help-head"><h2 id="guideTitle"></h2><button class="win close" title="关闭说明"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>
-  <div id="guideBody"></div>
+  <div id="guideBody" tabindex="0" role="region" aria-labelledby="guideTitle"></div>
   <button class="btn">知道了</button>
 </dialog>
+<template id="resolutionGuide">
+  <div class="pixelCompare"><div>原版单眼编码<strong>1920 × 1920</strong></div><span>→</span><div>开启后单眼编码<strong>2160 × 2160</strong></div></div>
+  <h3>为什么屏幕是 2160，串流却是 1920？</h3>
+  <p>PICO 4 Ultra 每眼屏幕有 2160 × 2160 个像素。电脑会先处理游戏画面，再压缩传给头显。在实测的「超高清+」档，原版每眼编码为 1920 × 1920。开启后强制将有效画面和编码尺寸拉满至 2160 × 2160，不改变 SteamVR 渲染比例。</p>
+  <h3>像素对齐是怎么做的？</h3>
+  <p>实测 10.6.7 将每眼 3480 × 3480 的源画面按边长的 55% 缩到 1914 × 1914，再将宽高向上补齐到 64 的倍数，得到 1920 × 1920。这样便于按像素块处理，补齐的边缘不会增加画面细节。2160 按原规则会补到 2176，本开关让这档直接按 2160 编码。</p>
+  <h3>为什么默认不拉满？</h3>
+  <p>2160 档每帧要多处理约 26.6% 的像素，可能增加电脑编码和头显解码耗时。码率相同时，每个像素平均分到的数据更少。较低分辨率有助于控制延迟、保持帧率。这是工程上的取舍，厂商的具体设计原因尚未确认。</p>
+  <h3>如何启用或恢复？</h3>
+  <p>仅适用于已适配的 PICO 互联 10.6.7 和「超高清+」。切换后点「应用并重启服务」，再连接头显。只保存配置会在下次服务启动时生效。若出现黑屏、变形或卡顿，请关闭此开关并再次应用重启。</p>
+</template>
 <template id="bitrateGuide">
   <h3>先确认编码格式</h3>
   <p>在 PICO 互联中查看当前使用的编码。只修改对应一行，填入左右眼合计的 Mbps 数值。填 0 时沿用 PICO 互联设置。</p>
@@ -584,6 +668,7 @@ function collect(){
     h265: +$('h265').value || 0,
     av1:  +$('av1').value  || 0,
     cap:  +$('cap').value  || 0,
+    encode2160: $('encode2160').checked ? 1 : 0,
     threshold: +$('threshold').value || 0,
     mic:  $('mic').checked ? 1 : 0,
     dev:  $('dev').value.trim() || 'PicoStreamingMicrophone'
@@ -685,11 +770,14 @@ for(const card of document.querySelectorAll('.card')){
     $('guideTitle').textContent=card.querySelector('h2').textContent+'说明';
     $('guideBody').replaceChildren($(card.id+'Guide').content.cloneNode(true));
     guide.showModal();
-    guide.scrollTop=0;
+    $('guideBody').scrollTop=0;
   };
 }
 for(const btn of guide.querySelectorAll('button')) btn.onclick=()=>guide.close();
 
+$('encode2160').addEventListener('change',()=>{
+  toast('编码分辨率已选择，请点「应用并重启服务」');
+});
 const hintText=$('hintText'), defaultHint=hintText.textContent;
 for(const el of document.querySelectorAll('[data-tip]')){
   for(const event of ['mouseenter','focusin']) el.addEventListener(event,()=>{hintText.textContent=el.dataset.tip;});
@@ -723,6 +811,7 @@ if(wv){
       $('h264').value = m.h264; $('h265').value = m.h265;
       $('av1').value  = m.av1;  $('cap').value  = m.cap;
       $('threshold').value = m.threshold || 0; syncConv();
+      $('encode2160').checked = m.encode2160 === 1;
       $('mic').checked = !!m.mic;
       if(m.dev) $('dev').value = m.dev;
     } else if(m.type === 'status'){

@@ -245,7 +245,10 @@ bool FindAndClickSetting(HWND window,Media::Ocr::OcrEngine const& ocr,bool expec
     std::vector<uint32_t> pixels((uint32_t*)bits,(uint32_t*)bits+w*h);
     SelectObject(dc,old); DeleteObject(bitmap); DeleteDC(dc);
     bool blank=std::none_of(pixels.begin(),pixels.end(),[](uint32_t value){return (value&0xffffff)!=0;});
-    if((!ok || blank) && !CapturePicoWindow(window,w,h,pixels)) return false;
+    if((!ok || blank) && !CapturePicoWindow(window,w,h,pixels)) {
+        pse::Log(L"asw",L"switch.capture failed print=%d blank=%d",ok,blank);
+        return false;
+    }
     auto first=(uint8_t*)pixels.data();
     auto buffer=Security::Cryptography::CryptographicBuffer::CreateFromByteArray({first,first+pixels.size()*4});
     auto image=Graphics::Imaging::SoftwareBitmap::CreateCopyFromBuffer(buffer,Graphics::Imaging::BitmapPixelFormat::Bgra8,w,h);
@@ -288,6 +291,8 @@ bool FindAndClickSetting(HWND window,Media::Ocr::OcrEngine const& ocr,bool expec
         break;
     }
     if((!nativeMode && !DriverUnlockEnabled()) || GameAsw()!=int(expectedState)) return false;
+    pse::Log(L"asw",L"switch.scan width=%d height=%d settings=%d game=%d toggle=%d",
+             w,h,settingsTab.x>=0,gameTab.x>=0,button.x>=0);
     if(button.x>=0) return ClickPico(window,button);
     if(!(navigation&1) && settingsTab.x>=0 && gameTab.x<0) {
         if(ClickPico(window,settingsTab)) navigation|=1;
@@ -297,13 +302,22 @@ bool FindAndClickSetting(HWND window,Media::Ocr::OcrEngine const& ocr,bool expec
     return false;
 }
 
+// 10.6.7 简体中文客户端标题为 PICO互联LE。保留进程名、窗口类和开关状态校验。
+static bool IsPicoTitle(const wchar_t* title) {
+    std::wstring text(title);
+    text.erase(std::remove(text.begin(),text.end(),L' '),text.end());
+    for(auto known:{L"PICOConnect",L"PICOConnectLE",L"PICO互联",L"PICO互联LE",L"PICO互聯",L"PICO互聯LE"})
+        if(!_wcsicmp(text.c_str(),known)) return true;
+    return false;
+}
+
 bool ClickSetting(Media::Ocr::OcrEngine const& ocr,bool expectedState,bool nativeMode=false) {
     struct PicoWindow { HWND handle; LONG area; } choice{};
     EnumWindows([](HWND hwnd,LPARAM data)->BOOL {
         wchar_t title[40]{}, cls[40]{};
         GetWindowTextW(hwnd,title,_countof(title));
         GetClassNameW(hwnd,cls,_countof(cls));
-        if(wcscmp(title,L"PICO Connect") || wcscmp(cls,L"Chrome_WidgetWin_1")) return TRUE;
+        if(wcscmp(cls,L"Chrome_WidgetWin_1") || !IsPicoTitle(title)) return TRUE;
         DWORD pid=0;GetWindowThreadProcessId(hwnd,&pid);
         if(_wcsicmp(std::filesystem::path(ImagePath(pid)).filename().c_str(),L"PICO Connect.exe")) return TRUE;
         RECT size{};GetClientRect(hwnd,&size);
@@ -313,7 +327,10 @@ bool ClickSetting(Media::Ocr::OcrEngine const& ocr,bool expectedState,bool nativ
         return TRUE;
     },reinterpret_cast<LPARAM>(&choice));
     HWND window=choice.handle;
-    if(!window || !ocr) return false;
+    if(!window || !ocr) {
+        pse::Log(L"asw",L"switch.unavailable window=%d ocr=%d",window!=nullptr,ocr!=nullptr);
+        return false;
+    }
     DWORD pid=0;
     GetWindowThreadProcessId(window,&pid);
     if(_wcsicmp(std::filesystem::path(ImagePath(pid)).filename().c_str(),L"PICO Connect.exe")) return false;

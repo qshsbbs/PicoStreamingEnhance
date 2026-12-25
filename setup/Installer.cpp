@@ -1,5 +1,5 @@
 // ============================================================================
-//  PICO 串流修复 安装程序 (PicoStreamingEnhance-3.01-Setup.exe)
+//  PICO 串流修复 安装程序 (PicoStreamingEnhance-3.02-Setup.exe)
 //  - 自动检测 PICO 后端路径
 //  - 自定义安装路径
 //  - 可选桌面快捷方式
@@ -118,6 +118,7 @@ static bool CheckPaths(const wchar_t* path,const wchar_t* panelDir) {
 
 // ---- 服务控制 ----
 static BOOL IsProcessRunning(const wchar_t* name) {
+    const auto server=StreamingPaths::ServerPath();
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE) return FALSE;
     PROCESSENTRY32W pe = {0};
@@ -125,7 +126,13 @@ static BOOL IsProcessRunning(const wchar_t* name) {
     BOOL found = FALSE;
     if (Process32FirstW(snap, &pe)) {
         do {
-            if (_wcsicmp(pe.szExeFile, name) == 0) { found = TRUE; break; }
+            if (_wcsicmp(pe.szExeFile, name)) continue;
+            HANDLE p=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pe.th32ProcessID);
+            if(p) {
+                found=StreamingPaths::MatchesServer(p,server);
+                CloseHandle(p);
+                if(found) break;
+            }
         } while (Process32NextW(snap, &pe));
     }
     CloseHandle(snap);
@@ -134,6 +141,7 @@ static BOOL IsProcessRunning(const wchar_t* name) {
 
 // 强制终止指定进程（清理残留的孤儿进程，释放 DLL 文件锁）
 static void KillProcess(const wchar_t* name) {
+    const auto server=StreamingPaths::ServerPath();
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE) return;
     PROCESSENTRY32W pe = {0};
@@ -141,8 +149,11 @@ static void KillProcess(const wchar_t* name) {
     if (Process32FirstW(snap, &pe)) {
         do {
             if (_wcsicmp(pe.szExeFile, name) == 0) {
-                HANDLE p = OpenProcess(PROCESS_TERMINATE, FALSE, pe.th32ProcessID);
-                if (p) { TerminateProcess(p, 0); CloseHandle(p); }
+                HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, FALSE, pe.th32ProcessID);
+                if (p) {
+                    if(StreamingPaths::MatchesServer(p,server)) TerminateProcess(p, 0);
+                    CloseHandle(p);
+                }
             }
         } while (Process32NextW(snap, &pe));
     }
@@ -295,12 +306,14 @@ static bool DoInstall() {
     swprintf_s(origDll,L"%s\\ps_common_orig.dll",picoPath);
     swprintf_s(proxyDll,L"%s\\ps_common.dll",picoPath);
     swprintf_s(iniPath,L"%s\\pico_bitrate.ini",picoPath);
-    if(!PackageFiles::Inspect(probe,PackageFiles::ServerHash)) {
+    const auto* build=PackageFiles::FindServer(probe);
+    if(!build) {
         SetStatus(L"暂不支持此 ps_server.exe 构建，未修改任何串流组件。");
         return false;
     }
-    if(!PackageFiles::CanInstall(proxyDll,origDll)) {
-        SetStatus(L"原始组件缺失或版本不符，请先修复 PICO 互联。");
+    Trace(L"install server=%s",build->version);
+    if(!PackageFiles::CanInstall(proxyDll,origDll,*build)) {
+        SetStatus(L"串流组件版本不匹配或备份校验失败，未修改文件。");
         return false;
     }
     if (!PathIsDirectoryW(installPath) && !CreateDirectoryW(installPath,nullptr)) {
@@ -313,7 +326,7 @@ static bool DoInstall() {
     if (!StopService()) { SetStatus(L"无法停止串流服务，请检查服务状态和管理员权限。"); return false; }
 
     Step(3, L"备份原始组件，给回程留张票。");
-    if (!PackageFiles::Backup(proxyDll,origDll)) {
+    if (PackageFiles::FindServer(probe)!=build || !PackageFiles::Backup(proxyDll,origDll,*build)) {
         StartService();
         SetStatus(L"无法校验本机原件，已取消安装。");
         return false;
@@ -344,7 +357,8 @@ static bool DoInstall() {
         return false;
     }
     Trace(L"WriteResource proxy begin");
-    if (!PackageFiles::WriteResource(IDR_PROXY, proxyDll)) {
+    if (PackageFiles::FindServer(probe)!=build || !PackageFiles::Original(origDll,*build) ||
+        !PackageFiles::CanInstall(proxyDll,origDll,*build) || !PackageFiles::WriteResource(IDR_PROXY, proxyDll)) {
         const bool reverted = SaveDebug(previousDebug);
         StartService();
         SetStatus(reverted ? L"无法更新串流组件，原文件已保留。请关闭占用程序后重试。" :
@@ -360,7 +374,8 @@ static bool DoInstall() {
     Step(7, L"正在启动服务，等它报到…");
     if (!StartService()) {
         const bool reverted = SaveDebug(previousDebug);
-        bool recovered=PackageFiles::Restore(origDll,proxyDll) && StartService();
+        bool recovered=PackageFiles::FindServer(probe)==build &&
+                       PackageFiles::Restore(origDll,proxyDll,*build) && StartService();
         Trace(L"rollback debug=%d service=%d", int(reverted), int(recovered));
         SetStatus(!reverted ? L"启动失败，调试开关未能还原。请检查安装权限并重试。" :
                   recovered ? L"启动失败，已恢复原版串流服务。请检查版本。" :
@@ -383,14 +398,16 @@ static bool DoUninstall() {
     wchar_t origDll[MAX_PATH], proxyDll[MAX_PATH];
     swprintf_s(origDll,L"%s\\ps_common_orig.dll",picoPath);
     swprintf_s(proxyDll,L"%s\\ps_common.dll",picoPath);
-    if(!PackageFiles::Original(origDll) || !PackageFiles::CanInstall(proxyDll,origDll)) {
+    const auto* build=PackageFiles::FindServer(server);
+    if(!build || !PackageFiles::CanRestore(origDll,proxyDll,*build)) {
         SetStatus(L"缺少匹配的原始备份或当前版本不同，请先修复 PICO 互联。");
         return false;
     }
+    Trace(L"uninstall server=%s",build->version);
     Step(1, L"停止串流服务，等待文件释放…");
     if (!StopService()) { SetStatus(L"无法停止串流服务，请检查服务状态和管理员权限。"); return false; }
     Step(2, L"恢复本机原始组件…");
-    if (!PackageFiles::Restore(origDll,proxyDll)) {
+    if (PackageFiles::FindServer(server)!=build || !PackageFiles::Restore(origDll,proxyDll,*build)) {
         StartService();
         SetStatus(L"恢复失败，原始备份已保留。请关闭占用程序再试。");
         return false;
@@ -759,7 +776,7 @@ static void PaintInstaller(HWND hwnd, HDC dc, RECT client) {
     const int brandX = Px(compact ? 14 : 24)+iconSize+Px(10);
     SIZE brandSize{};
     auto old = SelectObject(dc,g_theme.brand);
-    constexpr wchar_t brand[] = L"PicoStreamingEnhance 3.01";
+    constexpr wchar_t brand[] = L"PicoStreamingEnhance 3.02";
     GetTextExtentPoint32W(dc,brand,_countof(brand)-1,&brandSize);
     SelectObject(dc,old);
     Caption(dc,brand,Box(brandX,0,(std::min)(int(brandSize.cx)+Px(4),int(client.right)-brandX-Px(124)),l.header),g_theme.brand,kText);
@@ -1108,7 +1125,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     wc.lpszClassName = SingleInstance::Setup.windowClass;
     RegisterClassW(&wc);
     RECT work=UiWindow::LaunchArea();
-    HWND hwnd=CreateWindowExW(0,wc.lpszClassName,L"PicoStreamingEnhance 3.01 安装程序",
+    HWND hwnd=CreateWindowExW(0,wc.lpszClassName,L"PicoStreamingEnhance 3.02 安装程序",
         WS_POPUP|WS_THICKFRAME|WS_MINIMIZEBOX|WS_MAXIMIZEBOX|WS_CLIPCHILDREN,
         work.left,work.top,1,1,nullptr,nullptr,hInst,nullptr);
     MSG msg{};

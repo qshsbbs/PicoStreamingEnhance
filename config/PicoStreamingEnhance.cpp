@@ -105,17 +105,26 @@ static bool EnableDebugPrivilege() {
     return ok;
 }
 static int CountPsServer() {
+    const auto server=StreamingPaths::ServerPath();
     int n = 0;
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE) return 0;
     PROCESSENTRY32W pe; pe.dwSize = sizeof(pe);
     if (Process32FirstW(snap, &pe)) {
-        do { if (!_wcsicmp(pe.szExeFile, L"ps_server.exe")) n++; } while (Process32NextW(snap, &pe));
+        do {
+            if (_wcsicmp(pe.szExeFile,L"ps_server.exe")) continue;
+            HANDLE p=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pe.th32ProcessID);
+            if(p) {
+                if(StreamingPaths::MatchesServer(p,server)) ++n;
+                CloseHandle(p);
+            }
+        } while (Process32NextW(snap, &pe));
     }
     CloseHandle(snap);
     return n;
 }
 static int KillPsServer() {
+    const auto server=StreamingPaths::ServerPath();
     int killed = 0;
     EnableDebugPrivilege();
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -124,9 +133,9 @@ static int KillPsServer() {
     if (Process32FirstW(snap, &pe)) {
         do {
             if (_wcsicmp(pe.szExeFile, L"ps_server.exe")) continue;
-            HANDLE p = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, pe.th32ProcessID);
-            if (!p) { EnableDebugPrivilege(); p = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, pe.th32ProcessID); }
-            if (p) { if (TerminateProcess(p, 0)) { WaitForSingleObject(p, 3000); killed++; } CloseHandle(p); }
+            HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | SYNCHRONIZE, FALSE, pe.th32ProcessID);
+            if (!p) { EnableDebugPrivilege(); p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | SYNCHRONIZE, FALSE, pe.th32ProcessID); }
+            if (p) { if (StreamingPaths::MatchesServer(p,server) && TerminateProcess(p, 0)) { WaitForSingleObject(p, 3000); killed++; } CloseHandle(p); }
         } while (Process32NextW(snap, &pe));
     }
     CloseHandle(snap);
@@ -263,10 +272,11 @@ static void EnableNativeMode() {
 // 手动标记只读磁盘上的有效设置，不保存面板中的草稿，也不刷新输入框。
 static void LogSnapshot() {
     auto s=LoadAsw();
-    pse::Log(L"panel",L"config ini_present=%d h264=%d h265=%d av1=%d cap=%d mic=%d threshold_ms=%d unlock=%d adaptive=%d enter=%d exit=%d hold_s=%d",
+    pse::Log(L"panel",L"config ini_present=%d h264=%d h265=%d av1=%d cap=%d encode2160=%d mic=%d threshold_ms=%d unlock=%d adaptive=%d enter=%d exit=%d hold_s=%d",
         GetFileAttributesW(INI_PATH)!=INVALID_FILE_ATTRIBUTES,
         ReadIniInt(L"Bitrate",L"H264_Mbps",0),ReadIniInt(L"Bitrate",L"H265_Mbps",250),
         ReadIniInt(L"Bitrate",L"AV1_Mbps",250),ReadIniInt(L"Bitrate",L"MaxCap_Mbps",500),
+        ReadIniInt(L"Bitrate",L"Encode2160",0)==1,
         ReadIniInt(L"MicGuard",L"Enable",1),ReadIniInt(L"MicGuard",L"FlushThresholdMs",0),
         DriverUnlockEnabled(),s.enabled,s.enterFps,s.exitFps,s.holdSeconds);
 }
@@ -275,14 +285,15 @@ static void PushConfig() {
     int h265 = ReadIniInt(L"Bitrate", L"H265_Mbps", 250);
     int av1  = ReadIniInt(L"Bitrate", L"AV1_Mbps", 250);
     int cap  = ReadIniInt(L"Bitrate", L"MaxCap_Mbps", 500);
+    int encode2160 = ReadIniInt(L"Bitrate", L"Encode2160", 0) == 1;
     int mic  = ReadIniInt(L"MicGuard", L"Enable", 1);
     int threshold = ReadIniInt(L"MicGuard", L"FlushThresholdMs", 0);
     PushAswConfig();
     wchar_t dev[128] = {0};
     ReadIniStr(L"MicGuard", L"DeviceMatch", L"PicoStreamingMicrophone", dev, _countof(dev));
     char json[1024];
-    sprintf_s(json, "{\"type\":\"config\",\"h264\":%d,\"h265\":%d,\"av1\":%d,\"cap\":%d,\"threshold\":%d,\"mic\":%d,\"dev\":\"%s\"}",
-              h264, h265, av1, cap, threshold, mic, W2U(dev).c_str());
+    sprintf_s(json, "{\"type\":\"config\",\"h264\":%d,\"h265\":%d,\"av1\":%d,\"cap\":%d,\"encode2160\":%d,\"threshold\":%d,\"mic\":%d,\"dev\":\"%s\"}",
+              h264, h265, av1, cap, encode2160, threshold, mic, W2U(dev).c_str());
     PostJson(json);
 }
 
@@ -354,8 +365,10 @@ static void PushStatus(bool force=false) {
 static bool SaveFromMsg(const std::string& s, bool restart) {
     int h264 = JInt(s, "h264"), h265 = JInt(s, "h265"), av1 = JInt(s, "av1"), cap = JInt(s, "cap");
     int mic  = JInt(s, "mic");
-    pse::Log(L"panel",L"save.request restart=%d h264=%d h265=%d av1=%d cap=%d mic=%d threshold_ms=%d",
-        restart,h264,h265,av1,cap,mic,JInt(s,"threshold"));
+    bool was2160 = ReadIniInt(L"Bitrate",L"Encode2160",0)==1;
+    int encode2160 = JInt(s, "encode2160") == 1;
+    pse::Log(L"panel",L"save.request restart=%d h264=%d h265=%d av1=%d cap=%d encode2160=%d mic=%d threshold_ms=%d",
+        restart,h264,h265,av1,cap,encode2160,mic,JInt(s,"threshold"));
     std::string dev = JStr(s, "dev");
     if (dev.empty()) dev = "PicoStreamingMicrophone";
     if (h264 < 0 || h265 < 0 || av1 < 0 || cap < 0) { Toast("码率不能为负数"); return false; }
@@ -366,6 +379,7 @@ static bool SaveFromMsg(const std::string& s, bool restart) {
     saved &= WriteIniInt(L"Bitrate", L"H265_Mbps", h265);
     saved &= WriteIniInt(L"Bitrate", L"AV1_Mbps", av1);
     saved &= WriteIniInt(L"Bitrate", L"MaxCap_Mbps", cap);
+    saved &= WriteIniInt(L"Bitrate", L"Encode2160", encode2160);
     saved &= WriteIniInt(L"Bitrate", L"LogLevel", 1);
     saved &= WriteIniInt(L"MicGuard", L"Enable", mic);
     int threshold = JInt(s, "threshold");
@@ -380,7 +394,7 @@ static bool SaveFromMsg(const std::string& s, bool restart) {
     if (!saved) { Toast("部分配置未写入，请检查安装路径和写入权限后重新保存"); return false; }
     pse::Log(L"panel", L"save.done");
 
-    if (!restart) { Toast(av1 > 400 ? "已保存（AV1 超过 400，可能卡顿）" : "已保存（重新串流后生效）"); PushStatus(); return true; }
+    if (!restart) { Toast(was2160!=bool(encode2160) ? "编码分辨率已保存，请点应用并重启服务" : av1 > 400 ? "已保存（AV1 超过 400，可能卡顿）" : "已保存（重新串流后生效）"); PushStatus(); return true; }
 
     SC_HANDLE scm = OpenSCManagerW(NULL, NULL, SC_MANAGER_ALL_ACCESS);
     if (!scm) { Toast("无法打开服务管理器（需管理员权限）"); return false; }
@@ -696,7 +710,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR args, int) {
 
     RECT work = UiWindow::LaunchArea();
     g_hwnd = CreateWindowExW(0, wc.lpszClassName,
-        L"PICO 串流设置 · PicoStreamingEnhance 3.01",
+        L"PICO 串流设置 · PicoStreamingEnhance 3.02",
         WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX,
         work.left, work.top, 1, 1,
         NULL, NULL, hInst, NULL);
